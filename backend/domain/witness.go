@@ -190,11 +190,22 @@ func probeDocuments() []Document {
 	taxes := []string{"0", "0.05", "0.0825", "0.1", "0.19"}
 
 	docs := []Document{}
+	add := func(lines [][4]string) {
+		// A probe whose literals this app cannot read is dropped rather than
+		// turned into a document of zeroes. A document of zeroes separates
+		// nothing, so it would make the search quietly weaker instead of
+		// visibly broken; the count of probes tried, which every report prints,
+		// then says how much of the catalogue was actually usable.
+		doc, ok := probeDoc(lines)
+		if ok {
+			docs = append(docs, doc)
+		}
+	}
 	for _, price := range prices {
 		for _, qty := range quantities {
 			for _, d := range discounts {
 				for _, t := range taxes {
-					docs = append(docs, probeDoc([][4]string{{qty, price, d, t}}))
+					add([][4]string{{qty, price, d, t}})
 				}
 			}
 		}
@@ -209,15 +220,15 @@ func probeDocuments() []Document {
 	for _, pair := range pairPrices {
 		for _, d := range discounts {
 			for _, t := range taxes {
-				docs = append(docs, probeDoc([][4]string{
+				add([][4]string{
 					{"1", pair[0], d, t},
 					{"1", pair[1], d, t},
-				}))
-				docs = append(docs, probeDoc([][4]string{
+				})
+				add([][4]string{
 					{"1", pair[0], d, t},
 					{"1", pair[1], d, t},
 					{"1", pair[0], d, t},
-				}))
+				})
 			}
 		}
 	}
@@ -229,17 +240,21 @@ func probeDocuments() []Document {
 // anybody has: it is the one being asked for.
 const probeDocName = "WITNESS"
 
-func probeDoc(lines [][4]string) Document {
+func probeDoc(lines [][4]string) (Document, bool) {
 	doc := Document{Ref: probeDocName}
 	for i, l := range lines {
-		qty, _ := ParseMicros(l[0])
-		price, _ := ParseMicros(l[1])
-		discount, _ := ParseMicros(l[2])
-		tax, _ := ParseMicros(l[3])
+		values := [4]Micros{}
+		for j, raw := range l {
+			v, err := ParseMicros(raw)
+			if err != nil {
+				return Document{}, false
+			}
+			values[j] = v
+		}
 		doc.Lines = append(doc.Lines, Line{
-			Number: i + 1, Quantity: qty, UnitPrice: price,
-			DiscountRatio: discount, TaxRatio: tax,
+			Number: i + 1, Quantity: values[0], UnitPrice: values[1],
+			DiscountRatio: values[2], TaxRatio: values[3],
 		})
 	}
-	return doc
+	return doc, true
 }

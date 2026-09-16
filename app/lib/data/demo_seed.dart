@@ -57,8 +57,6 @@ const List<DemoRun> demoRuns = <DemoRun>[
     source: 'doc,line,qty,unit_price,discount,tax,their_net,their_tax,their_gross'
         '\r\n'
         'SAMPLE-0002,1,1,10,0,0,10.00,0.00,10.00'
-        '\r\n'
-        'SAMPLE-0002,total,,,,,10.00,0.00,10.00'
         '\r\n',
   ),
   DemoRun(

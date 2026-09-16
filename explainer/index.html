@@ -3,264 +3,451 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>How a job quote is worked out</title>
-<meta name="description" content="Every formula the job-pricing tool uses, with a worked example you can follow on paper.">
+<title>roundwise, explained — how a counterparty's rounding is worked out from their figures</title>
+<meta name="description" content="How roundwise replays your rows under every candidate rounding and allocation policy, which parts of a policy a file can never settle and why, and how to ask one question that settles what is left. Written out in full, with a worked example you can follow line by line.">
 <style>
   :root{
-    --bg:#f7f7f4; --card:#ffffff; --ink:#16201b; --muted:#54635b;
-    --line:#e0e5e1; --accent:#eef3ee; --mark:#8a5b00;
+    --bg:#f5f4ef; --card:#ffffff; --ink:#1b1d1a; --muted:#56605a;
+    --brand:#15574a; --line:#dcdfd8; --code:#efeee7; --gutter:#5a635c;
+    --open:#7a4600;
   }
   @media (prefers-color-scheme:dark){
-    :root{ --bg:#101513; --card:#171e1a; --ink:#e7eee9; --muted:#9aaca2;
-           --line:#253029; --accent:#182320; --mark:#e0b25a; }
+    :root{ --bg:#141715; --card:#1d2220; --ink:#ecf0ed; --muted:#afbab3;
+           --brand:#86ceba; --line:#2b312e; --code:#131715; --gutter:#a7b2ab;
+           --open:#f0be85; }
   }
   *{box-sizing:border-box}
   html,body{margin:0}
   body{background:var(--bg); color:var(--ink);
-       font:17px/1.6 Georgia,"Iowan Old Style","Times New Roman",serif;
+       font:16px/1.65 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
        font-variant-numeric:tabular-nums}
-  main{max-width:46rem; margin:0 auto; padding:0 1.2rem 5rem}
-  header{padding:3.5rem 0 1.5rem; border-bottom:1px solid var(--line)}
-  h1{font-size:2.1rem; line-height:1.2; margin:0 0 .4rem}
-  h2{font-size:1.35rem; margin:2.6rem 0 .6rem}
-  h3{font-size:1.05rem; margin:1.6rem 0 .4rem;
-     font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-  p,li{margin:.7rem 0}
-  .lede{color:var(--muted); font-size:1.12rem}
-  .card{background:var(--card); border:1px solid var(--line); border-radius:.6rem;
-        padding:1rem 1.2rem; margin:1.2rem 0}
-  table{border-collapse:collapse; margin:1rem 0; font-size:.95rem}
-  th,td{border-bottom:1px solid var(--line); padding:.45rem .7rem; text-align:left;
-        vertical-align:top}
-  th{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-     font-size:.8rem; letter-spacing:.04em; text-transform:uppercase; color:var(--muted)}
+  .wrap{max-width:52rem; margin:0 auto; padding:0 1.25rem 5rem}
+  header{padding:3.5rem 0 1rem}
+  h1{font-size:2.2rem; line-height:1.15; letter-spacing:-.02em; margin:.2em 0 .3em}
+  h2{font-size:1.4rem; margin:2.8rem 0 .5rem; border-top:1px solid var(--line); padding-top:1.6rem}
+  h3{font-size:1.05rem; margin:1.6rem 0 .3rem}
+  .lede{color:var(--muted); font-size:1.1rem}
+  section{margin:0}
+  pre{background:var(--code); border:1px solid var(--line); border-radius:.6rem;
+      padding:.9rem 1rem; overflow-x:auto;
+      font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace; font-size:.85rem; line-height:1.55}
+  pre .g{color:var(--gutter)}
+  code{background:var(--code); padding:.1rem .35rem; border-radius:.25rem;
+       font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace; font-size:.9em}
+  table{border-collapse:collapse; width:100%; font-size:.95rem; margin:.8rem 0}
+  th,td{border-bottom:1px solid var(--line); padding:.45rem .5rem; text-align:left; vertical-align:top}
   td.n,th.n{text-align:right; white-space:nowrap}
-  code,.f{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace; font-size:.92em}
-  .f{background:var(--accent); padding:.12rem .35rem; border-radius:.25rem}
-  .formula{background:var(--accent); border-left:.2rem solid var(--line);
-           padding:.8rem 1rem; margin:.9rem 0; overflow-x:auto}
-  .tag{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-       font-size:.72rem; letter-spacing:.03em; text-transform:uppercase;
-       color:var(--mark); white-space:nowrap}
-  footer{margin-top:3rem; padding-top:1.2rem; border-top:1px solid var(--line);
-         color:var(--muted); font-size:.92rem}
-  ul{padding-left:1.2rem}
+  blockquote{margin:.6rem 0; padding:.5rem .9rem; border-left:3px solid var(--brand);
+             color:var(--ink); background:var(--card)}
+  .prov{display:inline-block; font-size:.72rem; font-weight:700; letter-spacing:.04em;
+        text-transform:uppercase; border:1px solid currentColor; border-radius:999px;
+        padding:.05rem .45rem; vertical-align:.08em}
+  [data-prov]{font-weight:600}
+  .open{color:var(--open)}
+  ul{padding-left:1.15rem}
+  li{margin:.45rem 0}
+  a{color:var(--brand)}
+  footer{color:var(--muted); font-size:.88rem; padding:2.5rem 0 0;
+         border-top:1px solid var(--line); margin-top:3rem}
 </style>
 </head>
 <body>
-<main>
+<div class="wrap">
 
 <header>
-  <h1>How a job quote is worked out</h1>
-  <p class="lede">This is the whole arithmetic, written out. Nothing below is
-  hidden inside the program: if you have a pen and the rate card, you can get the
-  same number the screen gets.</p>
+  <h1>roundwise, explained</h1>
+  <p class="lede">What it replays, what the replay can settle, what no file can
+  ever settle and why, and how to ask one question that settles the rest.
+  Written out in full so you can check it on paper.</p>
 </header>
 
+<!-- 1. the problem, in the vocabulary of the people who have it ------------->
 <section data-section="problem">
-  <h2>The problem</h2>
+<h2>The problem</h2>
 
-  <p>A customer stands at the counter and asks what the wall unit will cost. You
-  know the job: three sheets of board, about four and a half hours on it, and the
-  visible edges finished. You work it out on the back of a card while they wait.</p>
+<p>Their settlement file and your ledger disagree by a cent. Not every line —
+some of them. You re-key one line by hand and get their number. You re-key the
+next and get yours. Somebody says "rounding" and everybody nods, and the file
+still does not reconcile, and next month it will not reconcile again.</p>
 
-  <p>The next week the same customer comes back for a second, identical unit, and
-  the number you give them is different. Not because anything changed, but because
-  the first time you counted four hours and the second time five, and because the
-  edging was eighteen feet both times but you only charged for it once.</p>
+<p>"Rounding" is not one decision. It is at least five, and they interact:</p>
 
-  <p>The arithmetic is not hard. Doing the same arithmetic the same way, twice,
-  with somebody waiting, is hard. That is the whole of what this tool does.</p>
-
-  <div class="card">
-    <h3>The wall unit, priced</h3>
-    <table>
-      <tr>
-        <th>Line</th><th>Quantity</th><th class="n">Unit rate</th><th class="n">Amount</th>
-      </tr>
-      <tr>
-        <td>Sheet material</td>
-        <td><span data-prov="own">3.000 sheet</span></td>
-        <td class="n"><span data-prov="default" data-repro="rate:material_sheet:rate">&#8377;1,200.00</span></td>
-        <td class="n"><span data-prov="default" data-repro="job:DEMO-0001:line1:amount">&#8377;3,600.00</span></td>
-      </tr>
-      <tr>
-        <td>Labour, per hour</td>
-        <td><span data-prov="own">4.500 hour</span></td>
-        <td class="n"><span data-prov="default" data-repro="rate:labour_hour:rate">&#8377;250.00</span></td>
-        <td class="n"><span data-prov="default" data-repro="job:DEMO-0001:line2:amount">&#8377;1,125.00</span></td>
-      </tr>
-      <tr>
-        <td>Edge finishing, per running foot</td>
-        <td><span data-prov="own">18.000 running ft</span></td>
-        <td class="n"><span data-prov="default" data-repro="rate:edge_finish_ft:rate">&#8377;40.00</span></td>
-        <td class="n"><span data-prov="default" data-repro="job:DEMO-0001:line3:amount">&#8377;720.00</span></td>
-      </tr>
-      <tr>
-        <td colspan="3"><b>Total</b></td>
-        <td class="n"><b><span data-prov="default" data-repro="job:DEMO-0001:total">&#8377;5,445.00</span></b></td>
-      </tr>
-    </table>
-    <p class="lede">The quantities are yours. The three unit rates are the
-    placeholders the tool ships with, and you are meant to replace them with your
-    own before you quote anybody.</p>
-  </div>
-</section>
-
-<section data-section="math">
-  <h2>The math, in full</h2>
-
-  <p>Five steps, in this order. Nothing else happens.</p>
-
-  <h3>1. The billed quantity</h3>
-
-  <p>Each rate on your card carries three limits: the smallest quantity it is ever
-  billed at, the step it is billed in, and the largest quantity one line of it can
-  carry. What you type is turned into what you bill like this:</p>
-
-  <div class="formula">
-<code>billed = round_up(requested, step)<br>
-if billed &lt; minimum: billed = minimum<br>
-if billed &gt; maximum: billed = maximum<br>
-if billed &#8804; 0: nothing is billable</code>
-  </div>
-
-  <p>Each rule that fires clears the flag of the rule before it, because only the
-  last rule to touch the number decided it. Whichever one decided it is named on
-  the line, so a quantity that was moved is never shown as if you had typed it.</p>
-
-  <p>Labour here is billed in steps of half an hour. Ask for
-  <span class="f" data-prov="own">2.200</span> hours and you are billed
-  <span class="f" data-repro="job:DEMO-0003:line1:billed">2.500</span>, and the
-  line says so.</p>
-
-  <h3>2. The line amount</h3>
-
-  <p>Quantities are carried as thousandths of a unit and money as whole paise, so
-  the multiplication is done in whole numbers and divided back down:</p>
-
-  <div class="formula">
-<code>amount_paise = billed_thousandths &#215; rate_paise / 1000</code>
-  </div>
-
-  <p>That division truncates. Any fraction of a paisa is dropped rather than
-  rounded up, so the computed amount is never more than the exact product.</p>
-
-  <h3>3. The subtotal</h3>
-
-  <div class="formula"><code>subtotal = sum of the amounts of the billable lines</code></div>
-
-  <p>A line with nothing billable on it contributes nothing and is not counted. If
-  no line on the job is billable, there is no subtotal and no price: the screen
-  says so instead of showing a total of zero.</p>
-
-  <h3>4. The minimum charge</h3>
-
-  <p>One setting on your card is the least you will take for turning the machine
-  on at all. It is applied to the job, never to a line:</p>
-
-  <div class="formula">
-<code>total = subtotal<br>
-if subtotal &lt; minimum_job_charge: total = minimum_job_charge</code>
-  </div>
-
-  <p>An hour of labour on its own comes to
-  <span data-prov="default" data-repro="job:DEMO-0002:subtotal">&#8377;250.00</span>,
-  which is under the shipped minimum of
-  <span data-prov="default" data-repro="job:DEMO-0002:minimumCharge">&#8377;500.00</span>,
-  so the job is quoted at
-  <span data-prov="default" data-repro="job:DEMO-0002:total">&#8377;500.00</span>
-  and the quote says the minimum was what decided it.</p>
-
-  <h3>5. How long the price stands</h3>
-
-  <div class="formula"><code>valid_until = job_date + validity_days</code></div>
-
-  <p>The other whole-job setting is how many days a quoted price stays good for.
-  It is plain calendar addition.</p>
-
-  <h3>A third worked example</h3>
-
-  <p>Two and a bit hours plus one local delivery, with the half-hour step doing
-  the only adjustment:</p>
-
-  <table>
-    <tr><th>Line</th><th>Asked for</th><th>Billed</th><th class="n">Unit rate</th><th class="n">Amount</th></tr>
-    <tr>
-      <td>Labour, per hour</td><td><span data-prov="own">2.200 hour</span></td><td><span data-prov="own">2.500 hour</span></td>
-      <td class="n"><span data-prov="default">&#8377;250.00</span></td>
-      <td class="n"><span data-prov="default" data-repro="job:DEMO-0003:line1:amount">&#8377;625.00</span></td>
-    </tr>
-    <tr>
-      <td>Local delivery, per trip</td><td><span data-prov="own">1.000 trip</span></td><td><span data-prov="own">1.000 trip</span></td>
-      <td class="n"><span data-prov="default" data-repro="rate:delivery_local:rate">&#8377;300.00</span></td>
-      <td class="n"><span data-prov="default">&#8377;300.00</span></td>
-    </tr>
-    <tr>
-      <td colspan="4"><b>Total, above the minimum, so the subtotal stands</b></td>
-      <td class="n"><b><span data-prov="default" data-repro="job:DEMO-0003:total">&#8377;925.00</span></b></td>
-    </tr>
-  </table>
-
-  <p>Every figure in the three tables above is marked in the page source with the
-  name of the thing that produces it, and a script in the repository starts the
-  service against the sample data and checks each one still matches. A number in
-  this explainer that the program no longer produces is a build failure, not a
-  stale sentence.</p>
-</section>
-
-<section data-section="provenance">
-  <h2>Where each number comes from</h2>
-
-  <p>Every figure on this page is one of two kinds, and the page says which.</p>
-
-  <table>
-    <tr><th>Label</th><th>Means</th></tr>
-    <tr>
-      <td><span class="tag">your own data</span></td>
-      <td>A quantity or a rate you typed. The tool has no opinion about it.</td>
-    </tr>
-    <tr>
-      <td><span class="tag">editable default, uncited</span></td>
-      <td>A figure the tool ships with. It is a round placeholder chosen to be
-      obviously a placeholder, not a researched or surveyed rate, and it is meant
-      to be replaced.</td>
-    </tr>
-  </table>
-
-  <p>There is no third kind on this page, because nothing here is a cited figure.
-  The tool ships no researched rates and quotes no source for a price. Where a
-  figure was computed from a mixture, it takes the weaker of its parts: a total
-  built on a shipped placeholder is itself a shipped placeholder, however many of
-  your own quantities went into it. That is why every amount in the worked
-  examples is marked as a default and not as your data.</p>
-
-  <p>On the rate card screen each row says whether it is still the shipped
-  default or your own figure, and the moment you change a row it becomes yours
-  permanently. A later version of the tool may improve a default you never
-  touched; it will not touch one you chose.</p>
-
-  <h2>Honest limits</h2>
-</section>
-
-<ul data-section="limits">
-  <li>This tool prices a job from a rate card you keep yourself, and it cannot know what a job ought to cost.</li>
-  <li>Every rate it ships with is a round placeholder, not a researched market rate, and you are expected to replace each one with your own.</li>
-  <li>It does not raise an invoice, work out tax, track payments or keep a ledger.</li>
-  <li>It holds one shop's rate card and jobs, on one machine, with no account and no second person.</li>
-  <li>Your data lives in one SQLite file on your own machine, nothing here copies it anywhere, and there is no backup.</li>
-  <li>A price it has already quoted is a snapshot, so editing a rate afterwards does not move a quote you have already given someone.</li>
-  <li>It is wrong for any trade whose price is not a quantity times a rate: anything sold by negotiation, by weight band, or against a published tariff.</li>
+<ul>
+  <li>which way a value that sits exactly halfway between two steps goes;</li>
+  <li>what the step is;</li>
+  <li><b>where in the arithmetic the rounding happens</b> — per line, or once
+  for the whole document, or somewhere in between;</li>
+  <li>whether the discount was applied before the tax or after;</li>
+  <li>and, when a rounded total does not equal the sum of the rounded lines,
+  which line absorbs the difference.</li>
 </ul>
 
-<footer data-section="no-leak">
-  <p>This page exists to be checked against, not to sell anything. It carries no
-  tracking, no analytics and no fonts or scripts fetched from anywhere else; the
-  only thing it links to is the tool it describes. Nothing on it is a claim about
-  how many people use the tool, or how well, because there is no honest way to
-  put a number on either.</p>
+<p>Here is the sample settlement file this page works through. It is
+<span data-prov="own" data-repro="replay:DEMO-0001:rows">7</span> rows, it is
+made up, and nothing about it looks wrong:</p>
+
+<pre data-prov="own"><span class="g">1</span>  doc,line,qty,unit_price,discount,tax,their_net,their_tax,their_gross
+<span class="g">2</span>  SAMPLE-4417,1,3,19.99,0.125,0.0825,52.47,4.33,56.80
+<span class="g">3</span>  SAMPLE-4417,2,7,4.255,0.05,0.0825,28.30,2.33,30.63
+<span class="g">4</span>  SAMPLE-4417,total,,,,,80.77,6.66,87.43
+<span class="g">5</span>  SAMPLE-4418,1,2,12.345,0.05,0.19,23.46,4.46,27.92
+<span class="g">6</span>  SAMPLE-4418,2,5,0.335,0.125,0.19,1.47,0.28,1.75
+<span class="g">7</span>  SAMPLE-4418,total,,,,,24.93,4.74,29.67</pre>
+
+<p>The first six columns are the inputs both sides agree on. The last three are
+what the counterparty said the answer was. roundwise replays the arithmetic
+under every policy it knows, keeps the ones that reproduce all
+<span data-prov="own" data-repro="replay:DEMO-0001:figures">18</span> of those
+figures exactly, and tells you what is left — and, just as carefully, what is
+not.</p>
+</section>
+
+<!-- 2. the math, in full --------------------------------------------------->
+<section data-section="math">
+<h2>The arithmetic, in full</h2>
+
+<h3>Step 1 — what a line is</h3>
+<p>A line carries four numbers: a quantity, a unit price, a discount ratio and a
+tax ratio. From them come three figures, and they are the three a document
+states:</p>
+
+<pre data-prov="own">base  = quantity x unit price
+net   = base x (1 - discount)
+gross = base x (1 - discount) x (1 + tax)
+tax   = gross - net</pre>
+
+<p>On line 1 of SAMPLE-4417 that is <span data-prov="own">3</span> times
+19.99 = 59.97; times 0.875 = <span data-prov="own">52.47375</span>; times
+1.0825 = 56.80283437500. Every one of those is exact: this program carries
+amounts as whole millionths of a unit and works in arbitrary-size integers, so
+nothing is rounded until a candidate policy says to round it.</p>
+
+<h3>Step 2 — the eight ways to round</h3>
+<p>Rounding picks between the two multiples of the step that a value sits
+between: the one nearer zero and the one further from it. Every mode is a rule
+for picking one of the two, and this is the whole of each rule:</p>
+
+<table data-prov="default">
+  <tr><th>Mode</th><th>The rule</th><th class="n">0.0125</th><th class="n">0.0250</th><th class="n">-0.0150</th></tr>
+  <tr><td><code>half_up</code></td><td>a tie goes away from zero</td><td class="n">0.02</td><td class="n">0.03</td><td class="n">-0.02</td></tr>
+  <tr><td><code>half_down</code></td><td>a tie goes toward zero</td><td class="n">0.01</td><td class="n">0.02</td><td class="n">-0.01</td></tr>
+  <tr><td><code>half_even</code></td><td>a tie goes to the even neighbour</td><td class="n">0.02</td><td class="n">0.02</td><td class="n">-0.02</td></tr>
+  <tr><td><code>half_odd</code></td><td>a tie goes to the odd neighbour</td><td class="n">0.01</td><td class="n">0.03</td><td class="n">-0.01</td></tr>
+  <tr><td><code>ceiling</code></td><td>always toward positive infinity</td><td class="n">0.02</td><td class="n">0.03</td><td class="n">-0.01</td></tr>
+  <tr><td><code>floor</code></td><td>always toward negative infinity</td><td class="n">0.01</td><td class="n">0.02</td><td class="n">-0.02</td></tr>
+  <tr><td><code>away_from_zero</code></td><td>always outward</td><td class="n">0.02</td><td class="n">0.03</td><td class="n">-0.02</td></tr>
+  <tr><td><code>toward_zero</code></td><td>cut the extra digits off</td><td class="n">0.01</td><td class="n">0.02</td><td class="n">-0.01</td></tr>
+</table>
+
+<p>The three columns on the right are every mode applied to three values at a
+step of a hundredth, and you can check each cell on paper. Note that
+<code>ceiling</code> and <code>away_from_zero</code> agree on every figure above
+zero: a file with no credit note in it will never tell them apart.</p>
+
+<h3>Step 3 — the five places the rounding can happen</h3>
+<p>This is the dimension the whole program exists for. A spreadsheet with eight
+columns of ROUND, ROUNDUP, ROUNDDOWN and MROUND will pin down the mode and the
+step; it cannot pin down this, because each answer here is a different model and
+you would have to build all five.</p>
+
+<table data-prov="default">
+  <tr><th>Stage</th><th>What is rounded</th></tr>
+  <tr><td><code>per_line</code></td><td>Each line's net and gross, once, from the exact product. The document figures are the sums of the rounded lines.</td></tr>
+  <tr><td><code>after_discount</code></td><td>The net is rounded first, and the tax is worked out on the ROUNDED net, then rounded too.</td></tr>
+  <tr><td><code>per_tax_component</code></td><td>The tax is rounded on its own, from the exact taxable base, and added to the separately rounded net.</td></tr>
+  <tr><td><code>at_total</code></td><td>Nothing per line. Each document figure is rounded once from its own exact sum, and the line figures are what allocating those back over the lines gives.</td></tr>
+  <tr><td><code>none_until_end</code></td><td>One figure for the whole document — the grand total — and the net and the tax are what splitting that one rounded figure between them gives.</td></tr>
+</table>
+
+<h3>Step 4 — two dimensions that sometimes cannot matter at all</h3>
+<p>The discount and the tax are both multiplications by a scalar, and
+multiplication commutes. So applying them in either order to the same starting
+value gives the same answer — <em>unless something rounds in between</em>,
+because rounding does not commute with multiplication. Only
+<code>after_discount</code> and <code>per_tax_component</code> put a rounding
+between the two, so those are the only two stages where the operand order can
+ever show in a file.</p>
+
+<p>A residual is what is left when a rounded total does not equal the sum of the
+rounded parts. Under the three stages that round every line, the document
+figures ARE the sums of the rounded lines, so the two cannot differ and there is
+nothing to allocate. Only <code>at_total</code> and <code>none_until_end</code>
+can produce a residual at all.</p>
+
+<p>That is a proof, not a gap, and the program does it before it enumerates
+anything. The catalogue's cross product is
+<span data-prov="default" data-repro="replay:DEMO-0001:tuples">1600</span>
+tuples; only
+<span data-prov="default" data-repro="replay:DEMO-0001:behaviours">520</span>
+of them are distinct arithmetic. The other
+<span data-prov="default">1080</span> are the same function wearing a different
+label, and this program never reports them as separate answers.</p>
+
+<table data-prov="default">
+  <tr><th>Stage</th><th>Cannot matter under it</th></tr>
+  <tr><td><code>per_line</code></td><td>operand order, residual allocation</td></tr>
+  <tr><td><code>after_discount</code></td><td>residual allocation</td></tr>
+  <tr><td><code>per_tax_component</code></td><td>residual allocation</td></tr>
+  <tr><td><code>at_total</code></td><td>operand order</td></tr>
+  <tr><td><code>none_until_end</code></td><td>operand order</td></tr>
+</table>
+
+<h3>The worked example</h3>
+<p>Running the file at the top of this page against the whole catalogue leaves
+<span data-prov="own" data-repro="replay:DEMO-0001:survivors">8</span>
+candidates standing and refutes
+<span data-prov="own" data-repro="replay:DEMO-0001:eliminated">512</span>. Those
+<span data-prov="own">520</span> candidates produce only
+<span data-prov="own" data-repro="replay:DEMO-0001:observed">132</span> distinct
+answers on this file, which is itself worth knowing: most of the space cannot be
+seen from these rows at all.</p>
+
+<table>
+  <tr><th>Dimension</th><th>What is left</th><th>Why</th></tr>
+  <tr>
+    <td>rounding quantum</td>
+    <td><span data-prov="own" data-repro="replay:DEMO-0001:dim:quantum:values">0.01</span></td>
+    <td>settled — every other step was refuted by a figure in the file</td>
+  </tr>
+  <tr>
+    <td>operand order</td>
+    <td><span data-prov="own" data-repro="replay:DEMO-0001:dim:order:values">discount_then_tax</span></td>
+    <td>settled</td>
+  </tr>
+  <tr>
+    <td>quantisation stage</td>
+    <td><span data-prov="own" data-repro="replay:DEMO-0001:dim:stage:values">after_discount, per_tax_component</span></td>
+    <td class="open">not settled: two left</td>
+  </tr>
+  <tr>
+    <td>rounding mode</td>
+    <td><span data-prov="own" data-repro="replay:DEMO-0001:dim:mode:values">half_up, half_down, half_even, half_odd</span></td>
+    <td class="open">not settled: four left</td>
+  </tr>
+  <tr>
+    <td>residual allocation</td>
+    <td><span data-prov="own" data-repro="replay:DEMO-0001:dim:allocation:values">—</span></td>
+    <td>cannot matter: every surviving candidate is
+    <span data-prov="own" data-repro="replay:DEMO-0001:dim:allocation:inert">after_discount, per_tax_component</span>,
+    and those round every line</td>
+  </tr>
+</table>
+
+<p>Take the quantum. The report anchors its refutations at the row that did the
+work: finding
+<span data-prov="own" data-repro="run:DEMO-0001:f19:row">2</span> of this run is
+<code data-prov="own" data-repro="run:DEMO-0001:f19:code">RW-RP-REFUTED</code>,
+and it says that line 1 of SAMPLE-4417 states
+<span data-prov="own">52.47</span> while every candidate at a step of a tenth
+computes <span data-prov="own">52.50</span>. That is a fact about the file, and
+you can check it by hand from the four numbers on that row.</p>
+
+<h3>One question settles the rest</h3>
+<p>The mode is still one of four. Rather than guess, ask. This is a document
+this program worked out the answer to under each of the remaining values, and
+they differ:</p>
+
+<pre data-prov="own">doc,line,qty,unit_price,discount,tax,their_net,their_tax,their_gross
+<span data-repro="replay:DEMO-0001:dim:mode:witness">WITNESS,1,1,0.005,0,0,,,</span>
+WITNESS,total,,,,,,,</pre>
+
+<p>Send that row to the counterparty and ask what they make of
+<span data-prov="own" data-repro="replay:DEMO-0001:dim:mode:ask">line 1's their_net</span>.
+Under <code>half_up</code> it is <span data-prov="own">0.01</span>; under
+<code>half_down</code> it is <span data-prov="own">0.00</span>. One answer, and
+the mode is halved.</p>
+
+<p>Where no such document exists, the program says so as
+<em>"this search did not find one"</em> and not as <em>"none exists"</em>: it
+tries a fixed catalogue of probe documents built to land on the midpoints and to
+leave residuals, and a finite search that finds nothing has not proved
+anything. The cases where a document genuinely CANNOT exist are the inert
+dimensions above, and those are reported with their proof instead — never as a
+failed search.</p>
+
+<h3>Two things it refuses to do</h3>
+<p>The second sample file states only
+<span data-prov="own" data-repro="replay:DEMO-0002:figures">3</span> figures. All
+<span data-prov="own" data-repro="replay:DEMO-0002:survivors">520</span>
+candidates reproduce them, so the report says the evidence is thin and names
+nothing. It will not name a policy until a file has
+<span data-prov="default" data-repro="setting:min_observations_to_name:value">5</span>
+figures in it AND has actually eliminated something — because a handful of rows
+leaves most of the catalogue standing, and every member of that remainder fits
+them perfectly.</p>
+
+<p>The third sample file is a counterparty rounding to five cents, which is not
+in the catalogue and cannot be: no cross product of powers of ten contains it.
+<span data-prov="own" data-repro="replay:DEMO-0003:survivors">0</span>
+candidates survive. Rather than say nothing, the report names the nearest one —
+<span data-prov="own" data-repro="replay:DEMO-0003:bestfit:policy">half_up / 0.01 / none_until_end / — / last_row</span>,
+which reproduced
+<span data-prov="own" data-repro="replay:DEMO-0003:bestfit:matched">4</span> of
+the eighteen figures — and prints the shape of what it got wrong:</p>
+
+<blockquote data-prov="own">Its differences take the values
+<span data-repro="replay:DEMO-0003:bestfit:residuals">{-0.04, -0.03, -0.02, -0.01, 0.00, 0.01, 0.02}</span>,
+and every figure in the file is an exact multiple of
+<span data-repro="replay:DEMO-0003:bestfit:step">0.05</span>, which is not a step
+in the catalogue.</blockquote>
+
+<p>The multiple is computed exactly, as the greatest common divisor of the
+figures, and it is a fact about the file. That the counterparty <em>rounds</em>
+to it is an inference, and a small file can be full of multiples of five cents
+by chance. The report says which of the two it is.</p>
+</section>
+
+<!-- 3. provenance, per number ---------------------------------------------->
+<section data-section="provenance">
+<h2>Where every number on this page comes from</h2>
+
+<p>Two labels, and every figure above carries exactly one of them. The third
+label this kind of page usually needs — a cited source — does not appear
+anywhere, and that is deliberate.</p>
+
+<table>
+  <tr><th>Label</th><th>What it means</th></tr>
+  <tr>
+    <td><span class="prov">your own data</span></td>
+    <td>A number that comes out of the file you gave it: a row number, a count
+    of figures, how many candidates survived. It is true of your file and of
+    nothing else.</td>
+  </tr>
+  <tr>
+    <td><span class="prov">editable default, uncited</span></td>
+    <td>Something this program ships with and you can change: a rounding mode in
+    the catalogue, a stage, a step, one of the six settings. It is drawn from
+    nothing and presented as nothing.</td>
+  </tr>
+</table>
+
+<h3>Why nothing here is cited</h3>
+<p>There is no standard anywhere that says how a counterparty rounds a
+settlement line. That is the whole reason this program exists. So:</p>
+<ul>
+  <li>the eight rounding modes carry their conventional names, and the
+  definition beside each one is this program's own, printed in full in the table
+  above. A name is not a definition;</li>
+  <li>the five stages, the two operand orders and the four residual allocations
+  are this program's model of where rounding can land in an invoice. It is a
+  model, it is finite, and real counterparties sit outside it often;</li>
+  <li>the six settings are round numbers chosen so a report stays readable and
+  does not speak with more certainty than the number of figures behind it. They
+  measure nothing.</li>
+</ul>
+<p>Shipping an invented citation would be worse than shipping none, so there is
+none.</p>
+
+<h3>The catalogue, which is yours</h3>
+<p>The policy space is
+<span data-prov="default" data-repro="catalogue:total">24</span> rows in a table
+you can edit:
+<span data-prov="default" data-repro="catalogue:mode">8</span> rounding modes,
+<span data-prov="default" data-repro="catalogue:quantum">5</span> steps,
+<span data-prov="default" data-repro="catalogue:stage">5</span> stages,
+<span data-prov="default" data-repro="catalogue:order">2</span> operand orders and
+<span data-prov="default" data-repro="catalogue:allocation">4</span> residual
+allocations. Switch one off — because you know your counterparty never rounds
+toward zero — and every later run stops considering it, and says the space was
+narrowed, because an answer found in a smaller space is conditional on the
+narrowing.</p>
+
+<h3>The rule book, which is also yours</h3>
+<p>What a report is allowed to say is
+<span data-prov="default" data-repro="rules:total">31</span> rows in another
+editable table. Each one carries a severity, an explanation, and a sentence
+saying what a finding of that kind does <em>not</em> settle — and that sentence
+travels with the finding into the report and into the terminal. Switch a rule
+off and the findings it explained stop on the very next run.</p>
+
+<h3>The six settings</h3>
+<table>
+  <tr><th>Setting</th><th class="n">Ships at</th><th>What it does</th></tr>
+  <tr>
+    <td>Figures needed before a policy is named</td>
+    <td class="n"><span data-prov="default" data-repro="setting:min_observations_to_name:value">5</span></td>
+    <td>Below this the report lists what survives and refuses to call any of it
+    the answer.</td>
+  </tr>
+  <tr>
+    <td>Most findings one report carries</td>
+    <td class="n"><span data-prov="default" data-repro="setting:max_findings_per_report:value">500</span></td>
+    <td>A longer list is cut, and the report says it was cut. A short list shown
+    as a whole one would be worse than no list.</td>
+  </tr>
+  <tr>
+    <td>Most rows in one file</td>
+    <td class="n"><span data-prov="default" data-repro="setting:max_input_rows:value">5000</span></td>
+    <td>Every candidate is replayed over every row, so the work grows with rows
+    times candidates. A file over this is not read at all.</td>
+  </tr>
+  <tr>
+    <td>Largest file it will read</td>
+    <td class="n"><span data-prov="default" data-repro="setting:max_input_bytes:value">2000000</span></td>
+    <td>A file over this is not read, and the report says so rather than
+    reporting that nothing was wrong.</td>
+  </tr>
+  <tr>
+    <td>Probe documents the witness search may try</td>
+    <td class="n"><span data-prov="default" data-repro="setting:witness_probe_budget:value">20000</span></td>
+    <td>The search stops there and says how many it tried.</td>
+  </tr>
+  <tr>
+    <td>Characters of a row quoted back</td>
+    <td class="n"><span data-prov="default" data-repro="setting:excerpt_chars:value">160</span></td>
+    <td>How much of an offending row is shown beside a finding.</td>
+  </tr>
+</table>
+
+<h3>What happens when a better default ships</h3>
+<p>Every catalogue row, every rule and every setting arrives marked as shipped.
+Change one, or switch it off, and that row is marked as yours, permanently. A
+later version can correct a default you never touched and will never overwrite
+one you chose. Nothing anywhere puts a row back under its control.</p>
+<p>A run you have kept is a snapshot too: it keeps the file it was made from and
+the wording the rules had on the day, so editing a rule changes what the next
+run says and never what an old one said.</p>
+</section>
+
+<!-- 4. honest limits ------------------------------------------------------->
+<section>
+<h2>Honest limits</h2>
+<ul data-section="limits">
+<li>It replays your rows under a finite catalogue of policies, and a counterparty doing something outside that catalogue — a minimum charge, a tier, a proration, a per-jurisdiction tax rounding, a currency conversion, a coarser step — cannot be matched by it</li>
+<li>On a real settlement file that is the ordinary outcome rather than the exception, so the nearest candidate and the shape of its error are what you will usually get</li>
+<li>What survives is almost never one policy: it is a set, and picking a member of that set breaks the first time a figure lands on a boundary where the members differ</li>
+<li>Two rounding modes that differ only on an exact tie will not separate on figures that never land on one, and a file of any size can leave several of them standing together</li>
+<li>The rounding mode and the step are the easy half and a spreadsheet full of ROUND columns will pin them down too; what it cannot do is the stage and the residual allocation, because each answer to those is a different model</li>
+<li>It says nothing about what any accounting system will do with a file, because it replays arithmetic and cannot see their software</li>
+<li>It reads the rows you give it and nothing else: no spreadsheet, no PDF, no bank statement, and a row it cannot read takes no part in the answer</li>
+<li>It repairs nothing and re-issues nothing, so the reconciling is yours</li>
+<li>Your files and your saved runs live in one file on your own machine, nothing here copies it anywhere and there is no backup, so copying that file is your job</li>
+</ul>
+</section>
+
+<!-- 5. no leakage ---------------------------------------------------------->
+<section data-section="no-leak">
+<h2>What this page is, and is not</h2>
+
+<p>This page is a plain HTML file. It carries no script, loads no font, fetches
+no image and makes no request of any kind when you open it, so reading it tells
+nobody that you did. It reads the same with JavaScript switched off.</p>
+
+<p>There is no analytics on it, no tracker, no embed and no cookie. It links to
+one place: the program it describes. It does not link to anything else, it is
+not part of a collection, and there is nothing else of its kind to be counted
+against.</p>
+
+<p>The program it describes is the same: it serves its own interface from one
+binary on your own machine, over localhost, and the whole of its catalogue and
+rule book is compiled into it. There is no call home, no update check and no
+account.</p>
+</section>
+
+<footer>
+  roundwise, explained. MIT-licensed, and run by you on your own machine.
 </footer>
 
-</main>
+</div>
 </body>
 </html>

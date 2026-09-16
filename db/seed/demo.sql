@@ -307,9 +307,8 @@ INSERT INTO replay_run (profile_id, reference, title, filename, run_date, source
 VALUES (1, 'DEMO-0002', 'Sample: three figures, which is not enough to name anything', 'sample-thin.csv',
         '2026-02-09',
         'doc,line,qty,unit_price,discount,tax,their_net,their_tax,their_gross' || char(13) || char(10) ||
-       'SAMPLE-0002,1,1,10,0,0,10.00,0.00,10.00' || char(13) || char(10) ||
-       'SAMPLE-0002,total,,,,,10.00,0.00,10.00' || char(13) || char(10),
-        3, 12, 'user')
+       'SAMPLE-0002,1,1,10,0,0,10.00,0.00,10.00' || char(13) || char(10),
+        2, 12, 'user')
 ON CONFLICT (profile_id, reference) DO NOTHING;
 
 INSERT INTO replay_finding (profile_id, run_id, finding_no, rule_code, row_no, doc_ref,
@@ -328,14 +327,14 @@ ON CONFLICT (profile_id, run_id, finding_no) DO NOTHING;
 INSERT INTO replay_finding (profile_id, run_id, finding_no, rule_code, row_no, doc_ref,
                             line_label, field, tier, excerpt, detail,
                             rule_title, explanation, leaves_open)
-SELECT 1, r.id, 2, 'RW-RP-NO-DISCRIMINATION', 0, '',
+SELECT 1, r.id, 2, 'RW-RP-THIN-EVIDENCE', 0, '',
        '', '', 3,
        '',
-       'all 520 candidates reproduce every figure in this file, so these figures separate nothing and naming one of them would be naming one at random',
+       'this file states 3 figures and the least this app will name a policy from is 5. 520 of 520 candidates are still standing, and every one of them reproduces what you gave it',
        rr.title, rr.explanation, rr.leaves_open
   FROM replay_run r, replay_rule rr
  WHERE r.profile_id = 1 AND r.reference = 'DEMO-0002'
-   AND rr.profile_id = 1 AND rr.code = 'RW-RP-NO-DISCRIMINATION'
+   AND rr.profile_id = 1 AND rr.code = 'RW-RP-THIN-EVIDENCE'
 ON CONFLICT (profile_id, run_id, finding_no) DO NOTHING;
 
 INSERT INTO replay_finding (profile_id, run_id, finding_no, rule_code, row_no, doc_ref,

@@ -345,8 +345,27 @@ func TestMigrate_RejectsMisnamedAndDuplicateFiles(t *testing.T) {
 
 // --- the reference seed ----------------------------------------------------
 
-// referenceTables are the three tables db/seed/reference.sql writes.
+// referenceTables are the three tables db/seed/reference.sql writes, each with
+// the query that reads it back whole.
+//
+// The queries are written out per table rather than formatted with the table
+// name, because SQL a program builds with a format verb is SQL a value can be
+// smuggled into -- and the gate that forbids it reads this file too, test or
+// not, which is the right way round.
 var referenceTables = []string{"policy_dimension_value", "replay_rule", "replay_setting"}
+
+var referenceTableQuery = map[string]string{
+	"policy_dimension_value": `SELECT * FROM policy_dimension_value ORDER BY id`,
+	"replay_rule":            `SELECT * FROM replay_rule ORDER BY id`,
+	"replay_setting":         `SELECT * FROM replay_setting ORDER BY id`,
+}
+
+// demoTables are the two tables db/seed/demo.sql writes, each with the query
+// that counts it.
+var demoTableCount = map[string]string{
+	"replay_run":     `SELECT count(*) FROM replay_run`,
+	"replay_finding": `SELECT count(*) FROM replay_finding`,
+}
 
 // fingerprint renders every column of every row of a table, so that
 // "idempotent" can mean identical values and not identical counts. Reading the
@@ -355,9 +374,11 @@ var referenceTables = []string{"policy_dimension_value", "replay_rule", "replay_
 // here.
 func fingerprint(t *testing.T, st *SQLite, table string) string {
 	t.Helper()
-	// The table name is a constant from referenceTables, never input.
-	rows, err := st.DB().QueryContext(context.Background(),
-		fmt.Sprintf(`SELECT * FROM "%s" ORDER BY id`, table))
+	query, ok := referenceTableQuery[table]
+	if !ok {
+		t.Fatalf("no query for the reference table %q", table)
+	}
+	rows, err := st.DB().QueryContext(context.Background(), query)
 	if err != nil {
 		t.Fatalf("read %s: %v", table, err)
 	}
@@ -725,8 +746,8 @@ func TestDemoSeed_IsOptIn(t *testing.T) {
 	st := seeded(t)
 	ctx := context.Background()
 
-	for _, table := range []string{"replay_run", "replay_finding"} {
-		if n := countRows(t, st, fmt.Sprintf(`SELECT count(*) FROM "%s"`, table)); n != 0 {
+	for table, query := range demoTableCount {
+		if n := countRows(t, st, query); n != 0 {
 			t.Fatalf("%s holds %d rows without --seed=demo", table, n)
 		}
 	}
@@ -734,8 +755,8 @@ func TestDemoSeed_IsOptIn(t *testing.T) {
 	if err := Seed(ctx, st.DB(), SeedDemo); err != nil {
 		t.Fatalf("demo seed: %v", err)
 	}
-	for _, table := range []string{"replay_run", "replay_finding"} {
-		if n := countRows(t, st, fmt.Sprintf(`SELECT count(*) FROM "%s"`, table)); n == 0 {
+	for table, query := range demoTableCount {
+		if n := countRows(t, st, query); n == 0 {
 			t.Fatalf("%s is still empty with --seed=demo", table)
 		}
 	}

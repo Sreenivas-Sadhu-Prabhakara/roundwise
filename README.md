@@ -1,68 +1,190 @@
-# Job pricing
+# roundwise
 
-Price a job from a rate card you keep yourself: enter the lines, get a total,
-save the quote at the figure you gave the customer.
+Give it your source rows and somebody else's totals. It replays them under every
+candidate rounding and allocation policy in exact integers, tells you which ones
+survive, which row refuted each one that did not, and — this is the part that
+matters — which parts of the answer your figures can never settle, with the
+argument for why.
 
-It is one Go binary that serves a JSON API and the browser interface built into
-it, against one SQLite file it makes for you. Money is carried as whole paise and
-quantities as thousandths of a unit, so no figure on a quote has ever been
-through a floating-point number.
+Where a dimension is left open it prints one document that would settle it, in
+the same format it reads, so you can send it to the counterparty and paste the
+answer back.
+
+It is one Go binary with two ways to run it. Name some files and it prints what
+it found; start it with none and it serves a JSON API on localhost. Both read
+the same catalogue and the same rule book, out of one SQLite file it makes for
+you.
+
+Nothing it does reaches a network.
 
 ## Run it
+
+Replay some files:
+
+```
+go run ./backend/cmd/server settlement-jan.csv
+```
+
+One line per finding, in the shape editors and scripts already understand, with
+the rule and the sentence saying what the finding does not settle:
+
+```
+settlement-jan.csv:2: settled  RW-RP-REFUTED  SETTLE-1 line 1 their_net — no candidate with rounding quantum = 0.1 survives. This figure refuted 104 of the 104 of them: it states 52.47, and half_up / 0.1 / per_line / — / — computes 52.50
+        | SETTLE-1,1,3,19.99,0.125,0.0825,52.47,4.33,56.80
+        rule:        A catalogue value was ruled out, and this is the figure that ruled it out.
+        leaves open: This is the row that refuted the largest number of the candidates carrying the value, not necessarily the row that refuted each one of them.
+```
+
+and then the verdict:
+
+```
+the space:   8 rounding modes, 5 rounding quanta, 5 quantisation stages, 2 operand orders, 4 residual allocations
+             1600 tuples, 520 of them distinct arithmetic, 132 distinct answers on this file
+figures:     18 figures over 2 documents
+survivors:   8 of 520 (512 refuted)
+  rounding mode        half_up, half_down, half_even, half_odd   4 still standing
+  rounding quantum     0.01                                      settled
+  quantisation stage   after_discount, per_tax_component         2 still standing
+  operand order        discount_then_tax                         settled
+  residual allocation  —                                         cannot matter under after_discount and per_tax_component
+  one document would settle the rounding mode:
+    doc,line,qty,unit_price,discount,tax,their_net,their_tax,their_gross
+    WITNESS,1,1,0.005,0,0,,,
+    WITNESS,total,,,,,,,
+    line 1's their_net: half_up gives 0.01, half_down gives 0.00
+```
+
+It exits `0` when every figure is reproduced and nothing is left open, `1` when
+something is still open or could not be read, and `2` when it could not do the
+job at all. Most of what it prints is good news — a dimension pinned down, a
+candidate a row refuted — so the status is about what is still open rather than
+about how much the report said.
+
+Serve the JSON API instead:
 
 ```
 go run ./backend/cmd/server
 ```
 
+The browser interface is built separately, by `scripts/build-web.sh`, which
+writes the published page into `docs/`. The binary serves whatever has been
+copied into `backend/cmd/server/webdist/`, and what is checked in there is a
+placeholder page that says so, so a fresh clone serves the API and nothing else.
+
 There is nothing to install and nothing to start first. The database is a single
 file, created on the first run under your own config directory
-(`~/Library/Application Support/<name>/<name>.db` on macOS, `~/.config/<name>/`
-on Linux); `--db /some/other/path.db` puts it wherever you like.
+(`~/Library/Application Support/roundwise/roundwise.db` on macOS,
+`~/.config/roundwise/` on Linux); `--db /some/other/path.db` puts it wherever you
+like.
 
-The server applies any unapplied migrations, applies the reference seed, and
-only then starts listening on `127.0.0.1:8080`. A start that cannot migrate or
-seed exits non-zero rather than serving against a schema it is not sure of.
-
-To save a copy of your data, copy that file while the server is not running.
-There is no import and no restore button, so this is a copy you make and keep,
-not a backup the app manages.
-
-To fill the database with sample jobs for a first look:
+To fill it with sample runs for a first look:
 
 ```
 go run ./backend/cmd/server --seed=demo
 ```
 
-Every row it puts there is labelled `DEMO-` and the interface keeps a SAMPLE
-banner up while any of them are present. `DEMO-` is reserved: a job you save
-yourself is refused if it starts with it, so nothing real is ever shown to you
-as made up. There is no delete — the banner goes when you use a database file the
-sample rows were never applied to.
+Every run it puts there is labelled `DEMO-`, the documents inside them are called
+`SAMPLE-`, and the interface keeps a SAMPLE banner up while any of them are
+present. `DEMO-` is reserved: a run you save yourself is refused if it starts
+with it, so nothing of yours is ever shown to you as made up.
+
+## The file it reads
+
+A comma-separated table with this header, in any order and with nothing else in
+it:
+
+```
+doc,line,qty,unit_price,discount,tax,their_net,their_tax,their_gross
+```
+
+One row per line of a document, plus a row whose `line` column says `total` for
+the figures the document states about itself. The `their_` columns are the
+counterparty's own numbers; leave one blank where they did not state it, because
+a blank and a zero are different claims. A row it cannot read is reported where
+it is and takes no part in the answer.
+
+## The policy space
+
+`db/seed/reference.sql` is the product. It carries the five dimensions of the
+space — 8 rounding modes, 5 steps, 5 quantisation stages, 2 operand orders and 4
+residual allocations — with a definition of each written out in full.
+
+Nothing in that file is quoted from an outside document, and nothing in it is
+presented as if it were. There is no standard that says how a counterparty rounds
+a settlement line; that is the whole reason this program exists. The eight modes
+carry their conventional names and the definition beside each one is this
+program's own.
+
+Two of the dimensions are provably inert under some of the stages, and the
+program proves it before it enumerates anything:
+
+| Stage | Cannot matter under it |
+|---|---|
+| `per_line` | operand order, residual allocation |
+| `after_discount` | residual allocation |
+| `per_tax_component` | residual allocation |
+| `at_total` | operand order |
+| `none_until_end` | operand order |
+
+The discount and the tax are both multiplications by a scalar and multiplication
+commutes, so the operand order can only show where a rounding sits between the
+two. A residual only exists where a rounded total and the sum of the rounded
+parts can differ, which the three per-line stages make impossible. So the cross
+product of 1600 tuples is 520 distinct functions, and the other 1080 are never
+reported as separate answers.
+
+The catalogue is also yours. Retire a rounding mode in the interface and every
+later run stops considering it — and says the space was narrowed, because an
+answer found in a smaller space is an answer conditional on the narrowing.
+
+## The rule book
+
+`db/seed/reference.sql` also carries one row per thing a report is allowed to
+say. Each one has a severity on a four-way scale, an explanation, and a sentence
+saying what a finding of that kind does **not** settle — which travels with the
+finding into the report and into the terminal.
+
+| Tier | Meaning |
+|------|---------|
+| 1 | nothing in the catalogue reproduces the figures at all |
+| 2 | a row of the file could not be read, so it took no part |
+| 3 | the figures do not settle this |
+| 4 | settled, and the report says why |
+
+The scale runs from most serious to least, so the worst thing in a report is the
+lowest number in it. A code with no active rule produces no finding at all, so
+switching a rule off stops the findings it explained on the very next run.
 
 ## The two seed layers
 
-`db/seed/reference.sql` is the rate card and the whole-job settings the app is
-useless without. It is applied on every start. Each row it writes is marked
-`source = 'seed'`, and the moment you change a value through the app that row is
-marked `source = 'user'` and the seed never touches it again. So a later version
-can improve a default you never looked at without overwriting one you chose.
+`db/seed/reference.sql` is applied on every start. Each row it writes is marked
+`source = 'seed'`, and the moment you change one through the app that row is
+marked `source = 'user'` and the seed never touches it again.
 
-`db/seed/demo.sql` is sample jobs, applied only under `--seed=demo`.
+`db/seed/demo.sql` is three sample files and the reports this program produced
+for them, applied only under `--seed=demo`. The findings in it are not typed out
+by hand: they are the replay's own output, and the test suite re-derives them
+from the stored bytes on every run.
 
 ## Layout
 
 ```
-backend/domain/     the calculation: no SQL driver, no net/http, no database/sql
+backend/domain/     the reader and the replay: no SQL driver, no net/http, no database/sql
 backend/store/      SQLite, migrations and seeding
 backend/api/        HTTP handlers, request shapes, validation
-backend/cmd/server/ flags and wiring
+backend/cmd/server/ flags, wiring, and the command-line mode
 db/migrations/      numbered SQL, forward only, applied in one transaction each
 db/seed/            reference.sql and demo.sql
-app/                the browser interface
-explainer/          the page that shows the arithmetic in full
-docs/               the built demo and its landing page
+app/                the browser interface, and a Dart port of the replay
+explainer/          the page that shows how the replay is done, in full
+docs/               the built demonstration and its landing page
 scripts/            verify.sh, test.sh, build-web.sh, check_explainer.sh
 ```
+
+The replay exists twice — once in Go and once in Dart, because the browser
+demonstration has no binary behind it. `app/test/fixtures/parity.json` is what
+stops the two drifting: it is produced from the Go replay and asserted, finding
+for finding, by a test on each side.
 
 `scripts/verify.sh` is the gate: Go, Flutter, the built page in a real browser,
 the migrations and both seeds against a throwaway SQLite file, and both
@@ -71,14 +193,20 @@ reader-facing pages. It prints `ALL VERIFY GREEN` only when every check passes.
 ## Honest limits
 
 <!-- limits:start -->
-- This tool prices a job from a rate card you keep yourself, and it cannot know what a job ought to cost.
-- Every rate it ships with is a round placeholder, not a researched market rate, and you are expected to replace each one with your own.
-- It does not raise an invoice, work out tax, track payments or keep a ledger.
-- It holds one shop's rate card and jobs, on one machine, with no account and no second person.
-- Your data lives in one SQLite file on your own machine, nothing here copies it anywhere, and there is no backup.
-- A price it has already quoted is a snapshot, so editing a rate afterwards does not move a quote you have already given someone.
-- It is wrong for any trade whose price is not a quantity times a rate: anything sold by negotiation, by weight band, or against a published tariff.
+- It replays your rows under a finite catalogue of policies, and a counterparty doing something outside that catalogue — a minimum charge, a tier, a proration, a per-jurisdiction tax rounding, a currency conversion, a coarser step — cannot be matched by it
+- On a real settlement file that is the ordinary outcome rather than the exception, so the nearest candidate and the shape of its error are what you will usually get
+- What survives is almost never one policy: it is a set, and picking a member of that set breaks the first time a figure lands on a boundary where the members differ
+- Two rounding modes that differ only on an exact tie will not separate on figures that never land on one, and a file of any size can leave several of them standing together
+- The rounding mode and the step are the easy half and a spreadsheet full of ROUND columns will pin them down too; what it cannot do is the stage and the residual allocation, because each answer to those is a different model
+- It says nothing about what any accounting system will do with a file, because it replays arithmetic and cannot see their software
+- It reads the rows you give it and nothing else: no spreadsheet, no PDF, no bank statement, and a row it cannot read takes no part in the answer
+- It repairs nothing and re-issues nothing, so the reconciling is yours
+- Your files and your saved runs live in one file on your own machine, nothing here copies it anywhere and there is no backup, so copying that file is your job
 <!-- limits:end -->
+
+To save a copy of your data, copy that file while nothing is running. There is no
+import and no restore button, so this is a copy you make and keep, not a backup
+the app manages.
 
 ## Licence
 
