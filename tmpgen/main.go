@@ -2,6 +2,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -188,7 +189,243 @@ ON CONFLICT (profile_id, run_id, finding_no) DO NOTHING;
 		panic(err)
 	}
 	fmt.Fprintln(os.Stderr, "wrote db/seed/demo.sql")
+
+	// And the same three files in Dart, for the browser demonstration.
+	var dart strings.Builder
+	dart.WriteString(dartHead)
+	for _, d := range demos {
+		fmt.Fprintf(&dart, "  DemoRun(\n    reference: %s,\n    title: %s,\n"+
+			"    filename: %s,\n    runDate: %s,\n    source: %s,\n  ),\n",
+			dq(d.Ref), dq(d.Title), dq(d.Filename), dq(d.Date), dartText(d.Src))
+	}
+	dart.WriteString("];\n")
+	if err := os.WriteFile("app/lib/data/demo_seed.dart", []byte(dart.String()), 0o644); err != nil {
+		panic(err)
+	}
+	fmt.Fprintln(os.Stderr, "wrote app/lib/data/demo_seed.dart")
+
+	writeParityFixture(cat, rls, set)
 }
+
+// parityCase is one file both implementations must make the same report of.
+type parityCase struct {
+	Name     string         `json:"name"`
+	Source   string         `json:"source"`
+	Expected parityExpected `json:"expected"`
+}
+
+type parityExpected struct {
+	RowCount           int             `json:"rowCount"`
+	DocumentCount      int             `json:"documentCount"`
+	ObservationCount   int             `json:"observationCount"`
+	Clean              bool            `json:"clean"`
+	OpenOrWrong        int             `json:"openOrWrong"`
+	TooLarge           bool            `json:"tooLarge"`
+	Tuples             int             `json:"tuples"`
+	Behaviours         int             `json:"behaviours"`
+	ObservedBehaviours int             `json:"observedBehaviours"`
+	SurvivorCount      int             `json:"survivorCount"`
+	Eliminated         int             `json:"eliminated"`
+	Named              bool            `json:"named"`
+	Survivors          []string        `json:"survivors"`
+	Dimensions         []parityDim     `json:"dimensions"`
+	BestFit            *parityBestFit  `json:"bestFit"`
+	Findings           []parityFinding `json:"findings"`
+}
+
+type parityDim struct {
+	Dimension  string   `json:"dimension"`
+	Values     []string `json:"values"`
+	InertFor   []string `json:"inertFor"`
+	Determined bool     `json:"determined"`
+	Witness    []string `json:"witness"`
+	WitnessAsk string   `json:"witnessAsk"`
+	WitnessA   string   `json:"witnessA"`
+	WitnessB   string   `json:"witnessB"`
+}
+
+type parityBestFit struct {
+	Policy               string   `json:"policy"`
+	Matched              int      `json:"matched"`
+	TotalError           string   `json:"totalError"`
+	Residuals            []string `json:"residuals"`
+	StepGCD              string   `json:"stepGcd"`
+	StepOutsideCatalogue bool     `json:"stepOutsideCatalogue"`
+}
+
+type parityFinding struct {
+	FindingNo int    `json:"findingNo"`
+	RuleCode  string `json:"ruleCode"`
+	Row       int    `json:"row"`
+	Doc       string `json:"doc"`
+	Line      string `json:"line"`
+	Field     string `json:"field"`
+	Excerpt   string `json:"excerpt"`
+	Detail    string `json:"detail"`
+	Tier      int    `json:"tier"`
+}
+
+// writeParityFixture is the golden both implementations are held to.
+//
+// The browser demonstration has no Go binary behind it, so the replay exists
+// twice. This file is what stops the two drifting: it is produced from the Go
+// replay and asserted, unchanged, by a test on each side.
+func writeParityFixture(cat domain.Catalogue, rls domain.RuleSet, set domain.ReplaySettings) {
+	sources := []struct{ name, src string }{
+		{"a settlement file that narrows the answer", generate(
+			domain.Policy{Mode: domain.ModeHalfUp, Quantum: domain.QuantumHundredth,
+				Stage: domain.StageAfterDiscount, Order: domain.OrderDiscountFirst, Alloc: domain.Inert},
+			[]domain.Document{
+				doc("SETTLE-1", [4]string{"3", "19.99", "0.125", "0.0825"}, [4]string{"7", "4.255", "0.05", "0.0825"}),
+				doc("SETTLE-2", [4]string{"2", "12.345", "0.05", "0.19"}, [4]string{"5", "0.335", "0.125", "0.19"}),
+			})},
+		{"a file rounded at the document level", generate(
+			domain.Policy{Mode: domain.ModeHalfEven, Quantum: domain.QuantumHundredth,
+				Stage: domain.StageAtTotal, Order: domain.Inert, Alloc: domain.AllocLastRow},
+			[]domain.Document{
+				doc("AT-1", [4]string{"3", "19.995", "0.1", "0.0825"}, [4]string{"7", "4.2555", "0", "0.0825"},
+					[4]string{"2", "1.115", "0.125", "0.19"}),
+				doc("AT-2", [4]string{"2", "12.3455", "0.05", "0.19"}, [4]string{"5", "0.3335", "0.125", "0.19"}),
+			})},
+		{"a counterparty rounding to five cents", generate(
+			domain.Policy{Mode: domain.ModeHalfUp, Quantum: domain.Micros(50_000),
+				Stage: domain.StagePerLine, Order: domain.Inert, Alloc: domain.Inert},
+			[]domain.Document{
+				doc("SET-9001", [4]string{"3", "19.99", "0.1", "0.0825"}, [4]string{"7", "4.255", "0", "0.0825"}),
+				doc("SET-9002", [4]string{"2", "12.345", "0.05", "0.19"}, [4]string{"5", "0.335", "0.125", "0.19"}),
+			})},
+		{"three figures, which is too thin to name anything from",
+			domain.HeaderLine + "\nTHIN-1,1,1,10,0,0,10.00,0.00,10.00\n"},
+		{"whole numbers, which separate nothing",
+			domain.HeaderLine + "\nROUND-1,1,2,10,0,0,20.00,0.00,20.00\n" +
+				"ROUND-1,2,3,5,0,0,15.00,0.00,15.00\nROUND-1,total,,,,,35.00,0.00,35.00\n"},
+		{"a file with rows that cannot be read",
+			domain.HeaderLine + "\nBAD-1,1,three,19.99,0.125,0.0825,52.47,4.33,56.80\n" +
+				"BAD-1,2,7,4.255,0.05,0.0825,28.30,2.33,30.63\n" +
+				"BAD-1,2,7,4.255,0.05,0.0825,28.30,2.33,30.63\n" +
+				"BAD-1,total,3,,,,80.77,6.66,87.43\n" +
+				"BAD-2,1,1,1.2345678,0,0,1,0,1\n" +
+				",1,1,1,0,0,1,0,1\n"},
+		{"a file with no header at all", "# nothing but a comment\n\n"},
+	}
+
+	cases := []parityCase{}
+	for _, s := range sources {
+		r := domain.Evaluate(s.src, "parity.csv", rls, cat, set)
+		exp := parityExpected{
+			RowCount: r.RowCount, DocumentCount: r.DocumentCount,
+			ObservationCount: r.ObservationCount, Clean: r.Clean(),
+			OpenOrWrong: r.OpenOrWrong(), TooLarge: r.TooLarge,
+			Tuples: r.Verdict.Tuples, Behaviours: r.Verdict.Behaviours,
+			ObservedBehaviours: r.Verdict.ObservedBehaviours,
+			SurvivorCount:      len(r.Verdict.Survivors),
+			Eliminated:         r.Verdict.Eliminated, Named: r.Verdict.Named,
+			Survivors: []string{}, Dimensions: []parityDim{}, Findings: []parityFinding{},
+		}
+		for _, p := range r.Verdict.Survivors {
+			exp.Survivors = append(exp.Survivors, p.String())
+		}
+		for _, d := range r.Verdict.Dimensions {
+			pd := parityDim{
+				Dimension: d.Dimension, Values: d.Values, InertFor: d.InertFor,
+				Determined: d.Determined, Witness: []string{},
+			}
+			if pd.Values == nil {
+				pd.Values = []string{}
+			}
+			if pd.InertFor == nil {
+				pd.InertFor = []string{}
+			}
+			if d.Witness != nil {
+				pd.Witness = d.Witness.Rows
+				pd.WitnessAsk = d.Witness.Ask
+				pd.WitnessA = d.Witness.AFigure.String()
+				pd.WitnessB = d.Witness.BFigure.String()
+			}
+			exp.Dimensions = append(exp.Dimensions, pd)
+		}
+		if r.Verdict.BestFit != nil {
+			residuals := []string{}
+			for _, v := range r.Verdict.BestFit.Residuals {
+				residuals = append(residuals, v.String())
+			}
+			exp.BestFit = &parityBestFit{
+				Policy: r.Verdict.BestFit.Policy.String(), Matched: r.Verdict.BestFit.Matched,
+				TotalError: r.Verdict.BestFit.TotalError.String(), Residuals: residuals,
+				StepGCD:              r.Verdict.BestFit.StepGCD.String(),
+				StepOutsideCatalogue: r.Verdict.BestFit.StepOutsideCatalogue,
+			}
+		}
+		for _, f := range r.Findings {
+			exp.Findings = append(exp.Findings, parityFinding{
+				FindingNo: f.FindingNo, RuleCode: f.RuleCode, Row: f.Row,
+				Doc: f.Doc, Line: f.Line, Field: f.Field,
+				Excerpt: f.Excerpt, Detail: f.Detail, Tier: int(f.Tier),
+			})
+		}
+		cases = append(cases, parityCase{Name: s.name, Source: s.src, Expected: exp})
+	}
+
+	body, err := json.MarshalIndent(cases, "", "  ")
+	if err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile("app/test/fixtures/parity.json", append(body, '\n'), 0o644); err != nil {
+		panic(err)
+	}
+	fmt.Fprintf(os.Stderr, "wrote app/test/fixtures/parity.json: %d cases\n", len(cases))
+}
+
+// dq quotes a Dart single-quoted string.
+func dq(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `'`, `\'`, `$`, `\$`)
+	return "'" + r.Replace(s) + "'"
+}
+
+// dartText writes a file as its rows joined with the two characters a line
+// break is, so the line endings are in the data rather than in whatever an
+// editor decides to do with this file.
+func dartText(src string) string {
+	rows := strings.Split(strings.TrimSuffix(src, "\n"), "\n")
+	parts := make([]string, 0, len(rows))
+	for _, r := range rows {
+		parts = append(parts, dq(r))
+	}
+	return strings.Join(parts, "\n        '\\r\\n'\n        ") + "\n        '\\r\\n'"
+}
+
+const dartHead = `// GENERATED from db/seed/demo.sql. Do not edit by hand.
+//
+// The three made-up settlement files the demonstration shows, byte for byte the
+// ones db/seed/demo.sql stores. The findings are NOT here: the demonstration
+// replays these files through the same Dart port the product's Go replay is
+// tested against, so a sample can never become a fiction about what the app
+// does.
+//
+// Every one of them is self-evidently fictional: the references start with
+// DEMO-, the documents inside them are called SAMPLE-, and the interface keeps a
+// SAMPLE banner up while they are on screen.
+
+/// One made-up run: the file, and what it is called.
+class DemoRun {
+  const DemoRun({
+    required this.reference,
+    required this.title,
+    required this.filename,
+    required this.runDate,
+    required this.source,
+  });
+
+  final String reference;
+  final String title;
+  final String filename;
+  final String runDate;
+  final String source;
+}
+
+/// The three samples, in the order the interface lists them.
+const List<DemoRun> demoRuns = <DemoRun>[
+`
 
 const header = `-- Demo seed: three made-up settlement files and the reports this app produced
 -- for them, so a first run, a screenshot and the explainer's worked example have

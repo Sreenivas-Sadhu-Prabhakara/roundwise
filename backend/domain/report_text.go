@@ -141,7 +141,10 @@ func (r Report) VerdictText() string {
 		default:
 			note = fmt.Sprintf("%d still standing", len(dv.Values))
 		}
-		fmt.Fprintf(&b, "  %-20s %-34s %s\n", DimensionLabel(dv.Dimension), truncateCell(value, 34), note)
+		// The value column is padded, never cut. A list of eight rounding modes
+		// pushes the note to the right, which is readable; a list cut at a
+		// column width is a list that has quietly stopped telling the truth.
+		fmt.Fprintf(&b, "  %-20s %-34s %s\n", DimensionLabel(dv.Dimension), value, note)
 	}
 
 	for _, dv := range v.Dimensions {
@@ -186,14 +189,4 @@ func pad(s string, width int) string {
 		s += " "
 	}
 	return s
-}
-
-func truncateCell(s string, width int) string {
-	if len(s) <= width {
-		return s
-	}
-	if width <= 1 {
-		return s[:width]
-	}
-	return s[:width-1] + "…"
 }

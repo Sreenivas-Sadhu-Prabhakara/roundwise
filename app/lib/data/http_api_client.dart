@@ -22,7 +22,7 @@ class HttpApiClient implements ApiClient {
   final String _baseUrl;
   final http.Client _client;
 
-  /// The profile every request is scoped to. A one-shop install runs one, but
+  /// The profile every request is scoped to. A one-machine install runs one, but
   /// it is always sent, because every query on the other side filters on it.
   final int profileId;
 
@@ -40,41 +40,76 @@ class HttpApiClient implements ApiClient {
       ).replace(queryParameters: query == null || query.isEmpty ? null : query);
 
   @override
-  Future<List<Rate>> listRates({bool includeRetired = false}) async {
+  Future<List<CatalogueValue>> listCatalogue({bool includeRetired = false}) async {
     final body = await _send(
       () => _client.get(
-        _uri('/api/rates', includeRetired ? {'includeRetired': 'true'} : null),
+        _uri('/api/catalogue',
+            includeRetired ? {'includeRetired': 'true'} : null),
         headers: _headers,
       ),
     );
-    final rates = body['rates'] as List<dynamic>? ?? <dynamic>[];
-    return rates
-        .map((r) => Rate.fromJson(r as Map<String, dynamic>))
+    final values = body['values'] as List<dynamic>? ?? <dynamic>[];
+    return values
+        .map((v) => CatalogueValue.fromJson(v as Map<String, dynamic>))
         .toList(growable: false);
   }
 
   @override
-  Future<Rate> updateRate(String code, RateUpdate update) async {
+  Future<CatalogueValue> setCatalogueActive(
+    String dimension,
+    String code, {
+    required bool active,
+  }) async {
     final body = await _send(
       () => _client.put(
-        _uri('/api/rates/${Uri.encodeComponent(code)}'),
-        headers: _headers,
-        body: jsonEncode(update.toJson()),
-      ),
-    );
-    return Rate.fromJson(body);
-  }
-
-  @override
-  Future<Rate> setRateActive(String code, {required bool active}) async {
-    final body = await _send(
-      () => _client.put(
-        _uri('/api/rates/${Uri.encodeComponent(code)}/active'),
+        _uri('/api/catalogue/${Uri.encodeComponent(dimension)}'
+            '/${Uri.encodeComponent(code)}/active'),
         headers: _headers,
         body: jsonEncode(<String, dynamic>{'active': active}),
       ),
     );
-    return Rate.fromJson(body);
+    return CatalogueValue.fromJson(
+        (body['value'] as Map<String, dynamic>?) ?? <String, dynamic>{});
+  }
+
+  @override
+  Future<List<Rule>> listRules({bool includeRetired = false}) async {
+    final body = await _send(
+      () => _client.get(
+        _uri('/api/rules', includeRetired ? {'includeRetired': 'true'} : null),
+        headers: _headers,
+      ),
+    );
+    final rules = body['rules'] as List<dynamic>? ?? <dynamic>[];
+    return rules
+        .map((r) => Rule.fromJson(r as Map<String, dynamic>))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<Rule> updateRule(String code, RuleUpdate update) async {
+    final body = await _send(
+      () => _client.put(
+        _uri('/api/rules/${Uri.encodeComponent(code)}'),
+        headers: _headers,
+        body: jsonEncode(update.toJson()),
+      ),
+    );
+    return Rule.fromJson(
+        (body['rule'] as Map<String, dynamic>?) ?? <String, dynamic>{});
+  }
+
+  @override
+  Future<Rule> setRuleActive(String code, {required bool active}) async {
+    final body = await _send(
+      () => _client.put(
+        _uri('/api/rules/${Uri.encodeComponent(code)}/active'),
+        headers: _headers,
+        body: jsonEncode(<String, dynamic>{'active': active}),
+      ),
+    );
+    return Rule.fromJson(
+        (body['rule'] as Map<String, dynamic>?) ?? <String, dynamic>{});
   }
 
   @override
@@ -97,59 +132,61 @@ class HttpApiClient implements ApiClient {
         body: jsonEncode(<String, dynamic>{'valueInt': valueInt}),
       ),
     );
-    return Setting.fromJson(body);
+    return Setting.fromJson(
+        (body['setting'] as Map<String, dynamic>?) ?? <String, dynamic>{});
   }
 
   @override
-  Future<Quote> estimate({
-    required String jobDate,
-    required List<LineDraft> lines,
+  Future<Report> replay({
+    required String filename,
+    required String source,
   }) async {
     final body = await _send(
       () => _client.post(
-        _uri('/api/quotes/estimate'),
+        _uri('/api/replays'),
         headers: _headers,
         body: jsonEncode(<String, dynamic>{
-          'jobDate': jobDate,
-          'lines': lines.map((l) => l.toJson()).toList(),
+          'filename': filename,
+          'source': source,
         }),
       ),
     );
-    return Quote.fromJson(body);
+    return Report.fromJson(
+        (body['report'] as Map<String, dynamic>?) ?? <String, dynamic>{});
   }
 
   @override
-  Future<List<Job>> listJobs({int limit = 0}) async {
+  Future<List<Run>> listRuns({int limit = 0}) async {
     final body = await _send(
       () => _client.get(
-        _uri('/api/jobs', limit > 0 ? {'limit': '$limit'} : null),
+        _uri('/api/runs', limit > 0 ? {'limit': '$limit'} : null),
         headers: _headers,
       ),
     );
-    final jobs = body['jobs'] as List<dynamic>? ?? <dynamic>[];
-    return jobs
-        .map((j) => Job.fromJson(j as Map<String, dynamic>))
+    final runs = body['runs'] as List<dynamic>? ?? <dynamic>[];
+    return runs
+        .map((r) => Run.fromJson(r as Map<String, dynamic>))
         .toList(growable: false);
   }
 
   @override
-  Future<Job> getJob(int id) async {
+  Future<Run> getRun(int id) async {
     final body = await _send(
-      () => _client.get(_uri('/api/jobs/$id'), headers: _headers),
+      () => _client.get(_uri('/api/runs/$id'), headers: _headers),
     );
-    return Job.fromJson(body);
+    return Run.fromJson(body);
   }
 
   @override
-  Future<Job> createJob(JobDraft draft) async {
+  Future<Run> createRun(RunDraft draft) async {
     final body = await _send(
       () => _client.post(
-        _uri('/api/jobs'),
+        _uri('/api/runs'),
         headers: _headers,
         body: jsonEncode(draft.toJson()),
       ),
     );
-    return Job.fromJson(body);
+    return Run.fromJson(body);
   }
 
   /// Runs one request and returns its decoded object, or throws an
@@ -157,8 +194,8 @@ class HttpApiClient implements ApiClient {
   ///
   /// A transport failure is reported as unreachable rather than as a status,
   /// because the two mean different things to the person looking at the screen:
-  /// one says the shop's figures were refused, the other says the service is
-  /// not running.
+  /// one says their figures were refused, the other says the service is not
+  /// running.
   Future<Map<String, dynamic>> _send(
     Future<http.Response> Function() request,
   ) async {
@@ -167,11 +204,11 @@ class HttpApiClient implements ApiClient {
       response = await request();
     } on http.ClientException catch (e) {
       throw ApiException.unreachable(
-        'The pricing service did not answer: ${e.message}',
+        'The replay service did not answer: ${e.message}',
       );
     } on FormatException catch (e) {
       throw ApiException.unreachable(
-        'The pricing service address is not usable: ${e.message}',
+        'The replay service address is not usable: ${e.message}',
       );
     }
 

@@ -6,6 +6,12 @@ import 'package:flutter/material.dart';
 /// a colour that exists in one exists in the other and neither can quietly fall
 /// behind.
 ///
+/// The one visual idea is the ledger column: a monospace surface carrying rows
+/// of figures exactly as the file wrote them, with everything the app says
+/// pointing back into it. That is why there is a figure surface with its own
+/// foreground rather than one flat card colour, and why the two states a
+/// dimension can be in -- settled and still open -- carry a colour of their own.
+///
 /// No contrast ratio is written down anywhere in this app. The pairings below
 /// are the input to [contrastRatio], and test/theme_contrast_test.dart computes
 /// each one and asserts it against its threshold — a hand-authored ratio is a
@@ -25,7 +31,10 @@ class AppPalette {
     required this.ownChipText,
     required this.sampleBannerBackground,
     required this.sampleBannerText,
-    required this.adjustedText,
+    required this.figureBackground,
+    required this.figureText,
+    required this.gutterText,
+    required this.openText,
     required this.errorText,
     required this.border,
   });
@@ -37,25 +46,33 @@ class AppPalette {
   /// Body text on [surface] and on [background].
   final Color onSurface;
 
-  /// Secondary text: units, captions, the basis of a figure.
+  /// Secondary text: captions, rule codes, the words under a figure.
   final Color mutedText;
   final Color primary;
   final Color onPrimary;
 
-  /// The chip on a value that is still a shipped default.
+  /// The chip on a catalogue value or a rule that is still exactly as this app
+  /// shipped it.
   final Color defaultChipBackground;
   final Color defaultChipText;
 
-  /// The chip on a value the shopkeeper has written.
+  /// The chip on a row somebody here has changed.
   final Color ownChipBackground;
   final Color ownChipText;
 
-  /// The banner that stays up while sample data is on screen.
+  /// The banner that stays up while sample runs are on screen.
   final Color sampleBannerBackground;
   final Color sampleBannerText;
 
-  /// The note on a line whose billed quantity is not the quantity asked for.
-  final Color adjustedText;
+  /// The rows of the file quoted back, and the row numbers beside them.
+  final Color figureBackground;
+  final Color figureText;
+  final Color gutterText;
+
+  /// The note on something the figures have not settled: a dimension with more
+  /// than one value left, a file too thin to name anything from, a list that was
+  /// cut.
+  final Color openText;
   final Color errorText;
 
   /// Input outlines and dividers: a UI boundary, not text.
@@ -65,41 +82,47 @@ class AppPalette {
 /// The light palette.
 const AppPalette lightPalette = AppPalette(
   brightness: Brightness.light,
-  background: Color(0xFFF7F6F3),
+  background: Color(0xFFF5F4EF),
   surface: Color(0xFFFFFFFF),
-  onSurface: Color(0xFF16191D),
-  mutedText: Color(0xFF55606B),
-  primary: Color(0xFF14496F),
+  onSurface: Color(0xFF1B1D1A),
+  mutedText: Color(0xFF56605A),
+  primary: Color(0xFF15574A),
   onPrimary: Color(0xFFFFFFFF),
-  defaultChipBackground: Color(0xFFFBEED0),
-  defaultChipText: Color(0xFF6B4A00),
-  ownChipBackground: Color(0xFFDFEFE4),
-  ownChipText: Color(0xFF18542C),
-  sampleBannerBackground: Color(0xFFFBE7D2),
-  sampleBannerText: Color(0xFF6E3A05),
-  adjustedText: Color(0xFF7A4600),
+  defaultChipBackground: Color(0xFFDCEAE4),
+  defaultChipText: Color(0xFF134C40),
+  ownChipBackground: Color(0xFFEDE3CF),
+  ownChipText: Color(0xFF66490B),
+  sampleBannerBackground: Color(0xFFF7E3CC),
+  sampleBannerText: Color(0xFF6B3A05),
+  figureBackground: Color(0xFFEFEEE7),
+  figureText: Color(0xFF1F2320),
+  gutterText: Color(0xFF5A635C),
+  openText: Color(0xFF7A4600),
   errorText: Color(0xFF9B1C1C),
-  border: Color(0xFF7E868F),
+  border: Color(0xFF79837C),
 );
 
 /// The dark palette. Same names, same roles, independently checked.
 const AppPalette darkPalette = AppPalette(
   brightness: Brightness.dark,
-  background: Color(0xFF13171B),
-  surface: Color(0xFF1C2228),
-  onSurface: Color(0xFFEDF0F3),
-  mutedText: Color(0xFFAFB9C3),
-  primary: Color(0xFF8FBEE8),
-  onPrimary: Color(0xFF0D1319),
-  defaultChipBackground: Color(0xFF3C3116),
-  defaultChipText: Color(0xFFF3D398),
-  ownChipBackground: Color(0xFF16311F),
-  ownChipText: Color(0xFFA2DCB4),
+  background: Color(0xFF141715),
+  surface: Color(0xFF1D2220),
+  onSurface: Color(0xFFECF0ED),
+  mutedText: Color(0xFFAFBAB3),
+  primary: Color(0xFF86CEBA),
+  onPrimary: Color(0xFF0E1A16),
+  defaultChipBackground: Color(0xFF17352D),
+  defaultChipText: Color(0xFF9CDCC8),
+  ownChipBackground: Color(0xFF362D15),
+  ownChipText: Color(0xFFEFCB8C),
   sampleBannerBackground: Color(0xFF3B2A17),
   sampleBannerText: Color(0xFFF5C795),
-  adjustedText: Color(0xFFF0BE85),
+  figureBackground: Color(0xFF131715),
+  figureText: Color(0xFFE2E8E4),
+  gutterText: Color(0xFFA7B2AB),
+  openText: Color(0xFFF0BE85),
   errorText: Color(0xFFF2A0A0),
-  border: Color(0xFF6B757F),
+  border: Color(0xFF6C7873),
 );
 
 /// One foreground/background pairing the theme actually renders, with the WCAG
@@ -150,7 +173,11 @@ List<ContrastPairing> contrastPairings(AppPalette palette) => <ContrastPairing>[
           palette.ownChipBackground, wcagAaBodyText),
       ContrastPairing('sample banner text', palette.sampleBannerText,
           palette.sampleBannerBackground, wcagAaBodyText),
-      ContrastPairing('adjusted note on surface', palette.adjustedText,
+      ContrastPairing('quoted row on the figure surface', palette.figureText,
+          palette.figureBackground, wcagAaBodyText),
+      ContrastPairing('row number on the figure surface', palette.gutterText,
+          palette.figureBackground, wcagAaBodyText),
+      ContrastPairing('still-open note on surface', palette.openText,
           palette.surface, wcagAaBodyText),
       ContrastPairing('error text on surface', palette.errorText,
           palette.surface, wcagAaBodyText),
@@ -165,6 +192,10 @@ List<ContrastPairing> contrastPairings(AppPalette palette) => <ContrastPairing>[
           palette.surface, wcagAaLargeTextOrUi),
       ContrastPairing('own chip outline on surface', palette.ownChipText,
           palette.surface, wcagAaLargeTextOrUi),
+      // The figure surface sits inside a card, so its own edge has to be visible
+      // against the card behind it.
+      ContrastPairing('figure surface against the card', palette.border,
+          palette.figureBackground, wcagAaLargeTextOrUi),
     ];
 
 /// The WCAG 2.x contrast ratio between two opaque colours, from 1.0 to 21.0.
@@ -188,13 +219,24 @@ double _relativeLuminance(Color c) {
 double _channel(double value) =>
     value <= 0.03928 ? value / 12.92 : math.pow((value + 0.055) / 1.055, 2.4).toDouble();
 
-/// The text style for any money or quantity column.
+/// The text style for any column of figures.
 ///
-/// Tabular figures, so a column of rupee amounts lines up on the decimal point
-/// and a figure cannot be misread because its digits are different widths.
+/// Tabular figures, so a column of amounts lines up on the decimal point and a
+/// figure cannot be misread because its digits are different widths.
 const TextStyle figureStyle = TextStyle(
   fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
   fontWeight: FontWeight.w600,
+);
+
+/// The text style for a row quoted out of the file, and for a witness document.
+///
+/// Monospace, so what the reader sees on screen lines up column for column with
+/// what is in the file they are about to open.
+const TextStyle quotedRowStyle = TextStyle(
+  fontFamily: 'monospace',
+  fontFamilyFallback: <String>['Courier New', 'monospace'],
+  fontSize: 13,
+  height: 1.45,
 );
 
 /// Builds the Material theme from a palette.

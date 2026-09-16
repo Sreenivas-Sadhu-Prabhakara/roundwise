@@ -1,461 +1,287 @@
-import '../domain/date.dart';
 import '../domain/models.dart';
-import '../domain/pricing.dart';
-import '../domain/validate.dart';
+import '../domain/replay.dart' as engine;
 import 'api_client.dart';
+import 'demo_seed.dart';
+import 'reference_seed.dart';
 
-/// An in-memory stand-in for the Go service, for the browser demo.
+/// The in-browser implementation.
 ///
-/// It is seeded with exactly the values in db/seed/reference.sql and
-/// db/seed/demo.sql, and it prices jobs with the Dart port of the Go
-/// calculation, so the demo shows the same figures the real binary would. It
-/// keeps nothing: a refresh puts every value back to what was shipped, and no
-/// request leaves the page.
+/// It carries the same catalogue, the same rule book and the same six settings
+/// as db/seed/reference.sql, and the same three made-up files as
+/// db/seed/demo.sql. What it does NOT carry is a list of findings: it replays
+/// those files through the Dart port of the same arithmetic the Go service runs,
+/// exactly as the product does, so the demonstration cannot quietly become a
+/// fiction about what the app answers.
 ///
-/// It also keeps the provenance rule, because the demo must not look more
-/// trustworthy than the product: a seeded row starts at [Source.seed], any edit
-/// through here flips it to [Source.user], and nothing sets it back.
+/// Nothing here reaches a network and nothing here is stored anywhere. Edits
+/// live in this object for as long as the page is open and are gone when it is
+/// closed, and the page says so.
 class DemoApiClient implements ApiClient {
-  DemoApiClient({bool withSampleJobs = true}) {
-    _rates.addAll(_referenceRates());
-    _settings.addAll(_referenceSettings());
-    if (withSampleJobs) {
-      _jobs.addAll(_sampleJobs());
-      _nextJobId = _jobs.length + 1;
+  DemoApiClient() {
+    for (final v in referenceCatalogue) {
+      _catalogue['${v.dimension}/${v.code}'] = v;
+    }
+    for (final r in referenceRules) {
+      _rules[r.code] = r;
+    }
+    for (final s in referenceSettings) {
+      _settings[s.key] = s;
+    }
+    for (final d in demoRuns) {
+      _nextId++;
+      _runs[_nextId] = _RunSeed(_nextId, d);
     }
   }
 
-  final List<Rate> _rates = <Rate>[];
-  final List<Setting> _settings = <Setting>[];
-  final List<Job> _jobs = <Job>[];
-  int _nextJobId = 1;
+  final Map<String, CatalogueValue> _catalogue = <String, CatalogueValue>{};
+  final Map<String, Rule> _rules = <String, Rule>{};
+  final Map<String, Setting> _settings = <String, Setting>{};
+  final Map<int, _RunSeed> _runs = <int, _RunSeed>{};
+  int _nextId = 0;
 
-  /// db/seed/reference.sql, rate_card. Every figure is a round placeholder, not
-  /// a researched rate — which is why each row ships as [Source.seed] and the
-  /// screens label it an editable default.
-  static List<Rate> _referenceRates() => const <Rate>[
-        Rate(
-          code: 'delivery_local',
-          label: 'Local delivery, per trip',
-          unit: 'trip',
-          ratePaise: 30000,
-          minQtyMilli: 1000,
-          stepQtyMilli: 1000,
-          maxQtyMilli: 10000,
-          active: true,
-          source: Source.seed,
-        ),
-        Rate(
-          code: 'edge_finish_ft',
-          label: 'Edge finishing, per running foot',
-          unit: 'running ft',
-          ratePaise: 4000,
-          minQtyMilli: 1000,
-          stepQtyMilli: 1000,
-          maxQtyMilli: 500000,
-          active: true,
-          source: Source.seed,
-        ),
-        Rate(
-          code: 'job_setup',
-          label: 'Job setup',
-          unit: 'job',
-          ratePaise: 50000,
-          minQtyMilli: 1000,
-          stepQtyMilli: 1000,
-          maxQtyMilli: 1000,
-          active: true,
-          source: Source.seed,
-        ),
-        Rate(
-          code: 'labour_hour',
-          label: 'Labour, per hour',
-          unit: 'hour',
-          ratePaise: 25000,
-          minQtyMilli: 1000,
-          stepQtyMilli: 500,
-          maxQtyMilli: 12000,
-          active: true,
-          source: Source.seed,
-        ),
-        Rate(
-          code: 'material_sheet',
-          label: 'Sheet material',
-          unit: 'sheet',
-          ratePaise: 120000,
-          minQtyMilli: 1000,
-          stepQtyMilli: 1000,
-          maxQtyMilli: 100000,
-          active: true,
-          source: Source.seed,
-        ),
-      ];
+  List<Rule> get _ruleList => _rules.values.toList()
+    ..sort((a, b) => a.code.compareTo(b.code));
 
-  /// db/seed/reference.sql, pricing_setting.
-  static List<Setting> _referenceSettings() => const <Setting>[
-        Setting(
-          key: settingMinimumJobChargePaise,
-          label: 'Minimum charge for any job',
-          unit: 'paise',
-          valueInt: 50000,
-          source: Source.seed,
-        ),
-        Setting(
-          key: settingQuoteValidityDays,
-          label: 'Days a quoted price stays valid',
-          unit: 'days',
-          valueInt: 30,
-          source: Source.seed,
-        ),
-      ];
+  Catalogue get _catalogueObject => Catalogue(_catalogue.values.toList());
 
-  /// db/seed/demo.sql. Every one of these is made up, and the reference says so
-  /// in its own text; the interface keeps a SAMPLE banner up while any of them
-  /// is present.
-  static List<Job> _sampleJobs() => const <Job>[
-        Job(
-          id: 1,
-          reference: 'DEMO-0001',
-          title: 'Sample job: three-line quote',
-          customer: 'Demo Customer A (sample data)',
-          jobDate: JobDate(2026, 1, 6),
-          validUntil: JobDate(2026, 2, 5),
-          notes: 'Sample data, not a real job.',
-          subtotalPaise: 544500,
-          minimumChargePaise: 50000,
-          minimumApplied: false,
-          totalPaise: 544500,
-          lines: <JobLine>[
-            JobLine(
-              lineNo: 1,
-              rateCode: 'material_sheet',
-              description: 'Sample line',
-              unit: 'sheet',
-              quantityMilli: 3000,
-              billedQuantityMilli: 3000,
-              unitRatePaise: 120000,
-              amountPaise: 360000,
-              minimumApplied: false,
-              roundedUpToStep: false,
-              clampedAtMaximum: false,
-            ),
-            JobLine(
-              lineNo: 2,
-              rateCode: 'labour_hour',
-              description: 'Sample line',
-              unit: 'hour',
-              quantityMilli: 4500,
-              billedQuantityMilli: 4500,
-              unitRatePaise: 25000,
-              amountPaise: 112500,
-              minimumApplied: false,
-              roundedUpToStep: false,
-              clampedAtMaximum: false,
-            ),
-            JobLine(
-              lineNo: 3,
-              rateCode: 'edge_finish_ft',
-              description: 'Sample line',
-              unit: 'running ft',
-              quantityMilli: 18000,
-              billedQuantityMilli: 18000,
-              unitRatePaise: 4000,
-              amountPaise: 72000,
-              minimumApplied: false,
-              roundedUpToStep: false,
-              clampedAtMaximum: false,
-            ),
-          ],
-        ),
-        Job(
-          id: 2,
-          reference: 'DEMO-0002',
-          title: 'Sample job: under the minimum charge',
-          customer: 'Demo Customer B (sample data)',
-          jobDate: JobDate(2026, 1, 9),
-          validUntil: JobDate(2026, 2, 8),
-          notes: 'Sample data, not a real job.',
-          subtotalPaise: 25000,
-          minimumChargePaise: 50000,
-          minimumApplied: true,
-          totalPaise: 50000,
-          lines: <JobLine>[
-            JobLine(
-              lineNo: 1,
-              rateCode: 'labour_hour',
-              description: 'Sample line',
-              unit: 'hour',
-              quantityMilli: 1000,
-              billedQuantityMilli: 1000,
-              unitRatePaise: 25000,
-              amountPaise: 25000,
-              minimumApplied: false,
-              roundedUpToStep: false,
-              clampedAtMaximum: false,
-            ),
-          ],
-        ),
-        Job(
-          id: 3,
-          reference: 'DEMO-0003',
-          title: 'Sample job: quantity rounded up to the billing step',
-          customer: 'Demo Customer C (sample data)',
-          jobDate: JobDate(2026, 1, 13),
-          validUntil: JobDate(2026, 2, 12),
-          notes: 'Sample data, not a real job.',
-          subtotalPaise: 92500,
-          minimumChargePaise: 50000,
-          minimumApplied: false,
-          totalPaise: 92500,
-          lines: <JobLine>[
-            JobLine(
-              lineNo: 1,
-              rateCode: 'labour_hour',
-              description: 'Sample line',
-              unit: 'hour',
-              quantityMilli: 2200,
-              billedQuantityMilli: 2500,
-              unitRatePaise: 25000,
-              amountPaise: 62500,
-              minimumApplied: false,
-              roundedUpToStep: true,
-              clampedAtMaximum: false,
-            ),
-            JobLine(
-              lineNo: 2,
-              rateCode: 'delivery_local',
-              description: 'Sample line',
-              unit: 'trip',
-              quantityMilli: 1000,
-              billedQuantityMilli: 1000,
-              unitRatePaise: 30000,
-              amountPaise: 30000,
-              minimumApplied: false,
-              roundedUpToStep: false,
-              clampedAtMaximum: false,
-            ),
-          ],
-        ),
-      ];
+  ReplaySettings get _replaySettings =>
+      ReplaySettings.from(_settings.values.toList());
 
   @override
-  Future<List<Rate>> listRates({bool includeRetired = false}) async {
-    final rates = _rates.where((r) => includeRetired || r.active).toList()
-      ..sort((a, b) => a.code.compareTo(b.code));
-    return rates;
+  Future<List<CatalogueValue>> listCatalogue({bool includeRetired = false}) async {
+    final out = _catalogue.values
+        .where((v) => v.active || includeRetired)
+        .toList()
+      ..sort((a, b) {
+        final byDim = a.dimension.compareTo(b.dimension);
+        if (byDim != 0) return byDim;
+        return a.ordinal.compareTo(b.ordinal);
+      });
+    return out;
   }
 
   @override
-  Future<Rate> updateRate(String code, RateUpdate update) async {
-    final index = _rates.indexWhere((r) => r.code == code);
-    if (index < 0) {
+  Future<CatalogueValue> setCatalogueActive(
+    String dimension,
+    String code, {
+    required bool active,
+  }) async {
+    final key = '$dimension/$code';
+    final v = _catalogue[key];
+    if (v == null) {
       throw ApiException(404, <String, String>{'request': 'not found'});
     }
-    final errs = validateRateUpdate(update);
-    if (errs.isNotEmpty) {
-      throw ApiException(400, errs);
+    // A write marks the row as somebody's own, permanently. Nothing here ever
+    // sets it back.
+    final next = v.copyWith(active: active, source: 'user');
+    _catalogue[key] = next;
+    return next;
+  }
+
+  @override
+  Future<List<Rule>> listRules({bool includeRetired = false}) async =>
+      _ruleList.where((r) => r.active || includeRetired).toList();
+
+  @override
+  Future<Rule> updateRule(String code, RuleUpdate update) async {
+    final r = _rules[code];
+    if (r == null) {
+      throw ApiException(404, <String, String>{'request': 'not found'});
     }
-    // Any write is the shopkeeper's, permanently. Nothing here ever sets a row
-    // back to Source.seed.
-    final updated = _rates[index].copyWith(
-      label: update.label,
-      unit: update.unit,
-      ratePaise: update.ratePaise,
-      minQtyMilli: update.minQtyMilli,
-      stepQtyMilli: update.stepQtyMilli,
-      maxQtyMilli: update.maxQtyMilli,
+    final errors = <String, String>{};
+    if (update.title.trim().isEmpty || update.title.length > 200) {
+      errors['title'] = 'the title must be between 1 and 200 characters';
+    }
+    if (!update.tier.known) {
+      errors['tier'] = 'severity must be 1 (nothing matches), 2 (an unreadable '
+          'row), 3 (not settled) or 4 (settled)';
+    }
+    if (update.explanation.trim().isEmpty || update.explanation.length > 900) {
+      errors['explanation'] = 'the explanation must be between 1 and 900 characters';
+    }
+    if (update.leavesOpen.trim().isEmpty || update.leavesOpen.length > 600) {
+      errors['leavesOpen'] =
+          'what the finding leaves open must be between 1 and 600 characters';
+    }
+    if (errors.isNotEmpty) throw ApiException(400, errors);
+
+    final next = r.copyWith(
+      title: update.title,
+      tier: update.tier,
+      explanation: update.explanation,
+      leavesOpen: update.leavesOpen,
       source: Source.user,
     );
-    _rates[index] = updated;
-    return updated;
+    _rules[code] = next;
+    return next;
   }
 
   @override
-  Future<Rate> setRateActive(String code, {required bool active}) async {
-    final index = _rates.indexWhere((r) => r.code == code);
-    if (index < 0) {
+  Future<Rule> setRuleActive(String code, {required bool active}) async {
+    final r = _rules[code];
+    if (r == null) {
       throw ApiException(404, <String, String>{'request': 'not found'});
     }
-    final updated = _rates[index].copyWith(active: active, source: Source.user);
-    _rates[index] = updated;
-    return updated;
+    final next = r.copyWith(active: active, source: Source.user);
+    _rules[code] = next;
+    return next;
   }
 
   @override
-  Future<List<Setting>> listSettings() async {
-    final settings = List<Setting>.from(_settings)
-      ..sort((a, b) => a.key.compareTo(b.key));
-    return settings;
-  }
+  Future<List<Setting>> listSettings() async =>
+      _settings.values.toList()..sort((a, b) => a.key.compareTo(b.key));
 
   @override
   Future<Setting> updateSetting(String key, int valueInt) async {
-    final index = _settings.indexWhere((s) => s.key == key);
-    if (index < 0) {
+    final s = _settings[key];
+    if (s == null) {
       throw ApiException(404, <String, String>{'request': 'not found'});
     }
-    if (valueInt < 0) {
-      throw ApiException(400, <String, String>{
-        'valueInt': 'This value cannot be negative.',
-      });
+    final problem = validateSettingValue(key, valueInt);
+    if (problem != null) {
+      throw ApiException(400, <String, String>{'valueInt': problem});
     }
-    final updated =
-        _settings[index].copyWith(valueInt: valueInt, source: Source.user);
-    _settings[index] = updated;
-    return updated;
+    final next = s.copyWith(valueInt: valueInt, source: Source.user);
+    _settings[key] = next;
+    return next;
   }
 
   @override
-  Future<Quote> estimate({
-    required String jobDate,
-    required List<LineDraft> lines,
+  Future<Report> replay({
+    required String filename,
+    required String source,
   }) async {
-    final date = JobDate.tryParse(jobDate);
-    final errs = <String, String>{};
-    if (date == null) {
-      errs['jobDate'] = 'Job date must be YYYY-MM-DD.';
-    }
-    if (lines.isEmpty) {
-      errs['lines'] = 'A job needs at least one line item.';
-    }
-    if (errs.isNotEmpty) {
-      throw ApiException(400, errs);
-    }
-    return priceJob(_quoteInput(date!, lines));
-  }
-
-  @override
-  Future<List<Job>> listJobs({int limit = 0}) async {
-    final jobs = List<Job>.from(_jobs)
-      ..sort((a, b) {
-        final byDate = b.jobDate.toString().compareTo(a.jobDate.toString());
-        return byDate != 0 ? byDate : b.id.compareTo(a.id);
+    if (source.isEmpty) {
+      throw ApiException(400, <String, String>{
+        'source': 'there is no file content to replay',
       });
-    // Lines belong to getJob; listJobs returns the heads only, as the service
-    // does, so a screen cannot come to depend on lines it will not be given.
-    final heads = jobs.map(_withoutLines).toList();
-    if (limit > 0 && heads.length > limit) {
-      return heads.sublist(0, limit);
     }
-    return heads;
+    final name = filename.trim().isEmpty ? '(pasted text)' : filename.trim();
+    return engine.evaluate(
+        source, name, _ruleList, _catalogueObject, _replaySettings);
   }
 
   @override
-  Future<Job> getJob(int id) async {
-    final index = _jobs.indexWhere((j) => j.id == id);
-    if (index < 0) {
+  Future<List<Run>> listRuns({int limit = 0}) async {
+    final out = _runs.values.toList()..sort((a, b) => b.id.compareTo(a.id));
+    final kept = limit > 0 && out.length > limit ? out.sublist(0, limit) : out;
+    return kept.map((r) => _summary(r)).toList();
+  }
+
+  @override
+  Future<Run> getRun(int id) async {
+    final r = _runs[id];
+    if (r == null) {
       throw ApiException(404, <String, String>{'request': 'not found'});
     }
-    return _jobs[index];
+    final report = engine.evaluate(
+        r.source, r.filename, _ruleList, _catalogueObject, _replaySettings);
+    return Run(
+      id: r.id,
+      reference: r.reference,
+      title: r.title,
+      filename: r.filename,
+      runDate: r.runDate,
+      rowCount: report.rowCount,
+      findingCount: report.findingCount,
+      sourceText: r.source,
+      findings: report.findings,
+    );
   }
 
   @override
-  Future<Job> createJob(JobDraft draft) async {
-    final errs = validateJobDraft(draft);
-    if (_jobs.any((j) => j.reference == draft.reference)) {
-      errs.putIfAbsent(
-        'reference',
-        () => 'A job with this reference already exists.',
-      );
+  Future<Run> createRun(RunDraft draft) async {
+    final errors = <String, String>{};
+    final reference = draft.reference.trim();
+    if (reference.isEmpty) {
+      errors['reference'] = 'a reference is needed so the run can be found again';
+    } else if (reference.length > 40) {
+      errors['reference'] = 'the reference must be 40 characters or fewer';
+    } else if (reference.toUpperCase().startsWith(sampleReferencePrefix)) {
+      // A real run must never be able to wear the sample badge.
+      errors['reference'] = 'a reference starting with $sampleReferencePrefix is '
+          'reserved for the sample runs, which are made up';
     }
-    for (var i = 0; i < draft.lines.length; i++) {
-      if (!_rates.any(
-        (r) => r.code == draft.lines[i].rateCode && r.active,
-      )) {
-        errs.putIfAbsent(
-          'lines[$i].rateCode',
-          () => 'There is no rate with this code on the rate card.',
-        );
+    if (draft.title.trim().isEmpty || draft.title.trim().length > 120) {
+      errors['title'] = 'the title must be between 1 and 120 characters';
+    }
+    if (draft.filename.trim().isEmpty || draft.filename.trim().length > 200) {
+      errors['filename'] = 'the file name must be between 1 and 200 characters';
+    }
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(draft.runDate)) {
+      errors['runDate'] = 'the date the file was replayed is needed, as '
+          'YYYY-MM-DD';
+    }
+    if (draft.source.isEmpty) {
+      errors['source'] = 'there is no file content to replay';
+    }
+    for (final r in _runs.values) {
+      if (r.reference == reference) {
+        errors['reference'] = 'a saved run with this reference already exists';
       }
     }
-    if (errs.isNotEmpty) {
-      throw ApiException(400, errs);
+    if (errors.isNotEmpty) throw ApiException(400, errors);
+
+    final report = engine.evaluate(draft.source, draft.filename.trim(),
+        _ruleList, _catalogueObject, _replaySettings);
+    if (report.tooLarge) {
+      throw ApiException(400, <String, String>{
+        'source': 'this file is larger than the limit in the settings, so it '
+            'was not read and there is no report to save',
+      });
+    }
+    if (report.truncated) {
+      throw ApiException(400, <String, String>{
+        'source': 'this file produced more findings than the limit in the '
+            'settings, so the list is not the whole one and saving it would be '
+            'saving a part as if it were all',
+      });
     }
 
-    final quote = priceJob(_quoteInput(draft.jobDate, draft.lines));
-    if (!quote.ok) {
-      throw ApiException(400, <String, String>{'lines': quote.note});
-    }
-    for (var i = 0; i < quote.lines.length; i++) {
-      if (quote.lines[i].notBillable) {
-        throw ApiException(400, <String, String>{
-          'lines[$i].quantityMilli':
-              'This rate cannot be billed at any quantity; check its maximum '
-                  'on the rate card.',
-        });
-      }
-    }
-
-    final job = Job(
-      id: _nextJobId++,
-      reference: draft.reference,
-      title: draft.title,
-      customer: draft.customer,
-      jobDate: draft.jobDate,
-      validUntil: quote.validUntil,
-      notes: draft.notes,
-      subtotalPaise: quote.subtotalPaise,
-      minimumChargePaise: quote.minimumChargePaise,
-      minimumApplied: quote.minimumApplied,
-      totalPaise: quote.totalPaise,
-      lines: quote.lines
-          .map((l) => JobLine(
-                lineNo: l.lineNo,
-                rateCode: l.rateCode,
-                description: l.description,
-                unit: l.unit,
-                quantityMilli: l.quantityMilli,
-                billedQuantityMilli: l.billedQuantityMilli,
-                unitRatePaise: l.unitRatePaise,
-                amountPaise: l.amountPaise,
-                minimumApplied: l.minimumApplied,
-                roundedUpToStep: l.roundedUpToStep,
-                clampedAtMaximum: l.clampedAtMaximum,
-              ))
-          .toList(),
+    _nextId++;
+    _runs[_nextId] = _RunSeed(
+      _nextId,
+      DemoRun(
+        reference: reference,
+        title: draft.title.trim(),
+        filename: draft.filename.trim(),
+        runDate: draft.runDate,
+        source: draft.source,
+      ),
     );
-    _jobs.add(job);
-    return job;
+    return getRun(_nextId);
   }
 
-  /// Resolves requested lines against the rate card, exactly as the Go handler
-  /// does: a line naming a rate the shop does not have, or a retired one, is
-  /// dropped rather than priced at a guess.
-  QuoteInput _quoteInput(JobDate date, List<LineDraft> lines) {
-    final byCode = <String, Rate>{
-      for (final r in _rates.where((r) => r.active)) r.code: r,
-    };
-    final inputs = <QuoteLineInput>[];
-    for (final line in lines) {
-      final rate = byCode[line.rateCode];
-      if (rate == null) {
-        continue;
-      }
-      inputs.add(QuoteLineInput(
-        rate: rate,
-        description: line.description,
-        quantityMilli: line.quantityMilli,
-      ));
-    }
-    return QuoteInput(
-      jobDate: date,
-      settings: PricingSettings.from(_settings),
-      lines: inputs,
+  Run _summary(_RunSeed r) {
+    final report = engine.evaluate(
+        r.source, r.filename, _ruleList, _catalogueObject, _replaySettings);
+    return Run(
+      id: r.id,
+      reference: r.reference,
+      title: r.title,
+      filename: r.filename,
+      runDate: r.runDate,
+      rowCount: report.rowCount,
+      findingCount: report.findingCount,
+      sourceText: r.source,
+      findings: const <Finding>[],
     );
   }
+}
 
-  Job _withoutLines(Job j) => Job(
-        id: j.id,
-        reference: j.reference,
-        title: j.title,
-        customer: j.customer,
-        jobDate: j.jobDate,
-        validUntil: j.validUntil,
-        notes: j.notes,
-        subtotalPaise: j.subtotalPaise,
-        minimumChargePaise: j.minimumChargePaise,
-        minimumApplied: j.minimumApplied,
-        totalPaise: j.totalPaise,
-        lines: const <JobLine>[],
-      );
+/// One stored run in the demonstration: the file, and what it is called.
+class _RunSeed {
+  _RunSeed(this.id, DemoRun run)
+      : reference = run.reference,
+        title = run.title,
+        filename = run.filename,
+        runDate = run.runDate,
+        source = run.source;
+
+  final int id;
+  final String reference;
+  final String title;
+  final String filename;
+  final String runDate;
+  final String source;
 }

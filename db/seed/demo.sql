@@ -125,7 +125,7 @@ INSERT INTO replay_finding (profile_id, run_id, finding_no, rule_code, row_no, d
                             rule_title, explanation, leaves_open)
 SELECT 1, r.id, 7, 'RW-RP-WITNESS', 0, '',
        '', 'stage', 4,
-       'WITNESS,total,,,,,,,',
+       'WITNESS,1,2,0.015,0.125,0.19,,,',
        'one document would settle the quantisation stage. Ask the counterparty what they make of line 1''s their_tax: with after_discount it is 0.01, and with per_tax_component it is 0.00',
        rr.title, rr.explanation, rr.leaves_open
   FROM replay_run r, replay_rule rr
@@ -138,7 +138,7 @@ INSERT INTO replay_finding (profile_id, run_id, finding_no, rule_code, row_no, d
                             rule_title, explanation, leaves_open)
 SELECT 1, r.id, 8, 'RW-RP-WITNESS', 0, '',
        '', 'mode', 4,
-       'WITNESS,total,,,,,,,',
+       'WITNESS,1,1,0.005,0,0,,,',
        'one document would settle the rounding mode. Ask the counterparty what they make of line 1''s their_net: with half_up it is 0.01, and with half_down it is 0.00',
        rr.title, rr.explanation, rr.leaves_open
   FROM replay_run r, replay_rule rr
@@ -408,7 +408,7 @@ INSERT INTO replay_finding (profile_id, run_id, finding_no, rule_code, row_no, d
                             rule_title, explanation, leaves_open)
 SELECT 1, r.id, 8, 'RW-RP-WITNESS', 0, '',
        '', 'order', 4,
-       'WITNESS,total,,,,,,,',
+       'WITNESS,1,1,0.005,0.05,0.0825,,,',
        'one document would settle the operand order. Ask the counterparty what they make of line 1''s their_tax: with discount_then_tax it is 0.0004, and with tax_then_discount it is 0.0003',
        rr.title, rr.explanation, rr.leaves_open
   FROM replay_run r, replay_rule rr
@@ -421,7 +421,7 @@ INSERT INTO replay_finding (profile_id, run_id, finding_no, rule_code, row_no, d
                             rule_title, explanation, leaves_open)
 SELECT 1, r.id, 9, 'RW-RP-WITNESS', 0, '',
        '', 'stage', 4,
-       'WITNESS,total,,,,,,,',
+       'WITNESS,1,3,0.015,0.125,0.0825,,,',
        'one document would settle the quantisation stage. Ask the counterparty what they make of line 1''s their_tax: with after_discount it is 0.0033, and with per_tax_component it is 0.0032',
        rr.title, rr.explanation, rr.leaves_open
   FROM replay_run r, replay_rule rr
@@ -434,7 +434,7 @@ INSERT INTO replay_finding (profile_id, run_id, finding_no, rule_code, row_no, d
                             rule_title, explanation, leaves_open)
 SELECT 1, r.id, 10, 'RW-RP-WITNESS', 0, '',
        '', 'allocation', 4,
-       'WITNESS,total,,,,,,,',
+       'WITNESS,1,1,0.005,0,0.05,,, ; WITNESS,2,1,0.005,0,0.05,,, ; WITNESS,3,1,0.005,0,0.05,,,',
        'one document would settle the residual allocation. Ask the counterparty what they make of line 1''s their_tax: with largest_remainder it is 0.0003, and with first_row it is 0.0004',
        rr.title, rr.explanation, rr.leaves_open
   FROM replay_run r, replay_rule rr
@@ -447,7 +447,7 @@ INSERT INTO replay_finding (profile_id, run_id, finding_no, rule_code, row_no, d
                             rule_title, explanation, leaves_open)
 SELECT 1, r.id, 11, 'RW-RP-WITNESS', 0, '',
        '', 'mode', 4,
-       'WITNESS,total,,,,,,,',
+       'WITNESS,1,1,0.005,0,0.05,,,',
        'one document would settle the rounding mode. Ask the counterparty what they make of line 1''s their_tax: with half_up it is 0.0003, and with half_down it is 0.0002',
        rr.title, rr.explanation, rr.leaves_open
   FROM replay_run r, replay_rule rr
@@ -460,7 +460,7 @@ INSERT INTO replay_finding (profile_id, run_id, finding_no, rule_code, row_no, d
                             rule_title, explanation, leaves_open)
 SELECT 1, r.id, 12, 'RW-RP-WITNESS', 0, '',
        '', 'quantum', 4,
-       'WITNESS,total,,,,,,,',
+       'WITNESS,1,1,0.005,0,0.05,,,',
        'one document would settle the rounding quantum. Ask the counterparty what they make of line 1''s their_tax: with 0.0001 it is 0.0003, and with 0.001 it is 0.00',
        rr.title, rr.explanation, rr.leaves_open
   FROM replay_run r, replay_rule rr

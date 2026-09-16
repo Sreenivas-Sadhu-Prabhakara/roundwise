@@ -1,134 +1,221 @@
-import 'date.dart';
+/// The shapes every screen works in.
+///
+/// Each one can be built two ways: read off the wire from the Go service, or
+/// produced by the Dart replay in this same directory for the browser
+/// demonstration. Nothing above this line knows which it has.
+library;
+
+import 'decimal.dart';
+import 'policy.dart';
+
+export 'compute.dart' show Document, Line, Observation, Figures, fieldLabel;
+export 'policy.dart'
+    show
+        Catalogue,
+        CatalogueValue,
+        InertSummary,
+        Policy,
+        dimAlloc,
+        dimMode,
+        dimOrder,
+        dimQuantum,
+        dimStage,
+        dimensionLabel,
+        dimensionLabelPlural,
+        dimensions,
+        inert,
+        inertDisplay,
+        inertProof;
 
 /// Where a row's current values came from.
 ///
 /// This is the whole of the reference-seed merge rule as the interface sees it:
-/// a `seed` row still carries the shipped default and the next reference seed
-/// may update it; a `user` row is the shopkeeper's own figure and the seed will
-/// never touch it again. Every screen that shows a reference-seeded value has
-/// to say which of the two it is looking at.
+/// a `seed` row still carries what this app shipped and the next reference seed
+/// may update it; a `user` row is somebody's own judgement and the seed will
+/// never touch it again. Every screen that shows one has to say which it is.
 enum Source {
   seed('seed'),
   user('user');
 
   const Source(this.wire);
 
-  /// The value the API sends and accepts.
   final String wire;
 
-  /// Whether the row still carries a shipped default.
   bool get isDefault => this == Source.seed;
 
   /// Parses the wire value. An unknown value is treated as the user's, which is
-  /// the safe direction: a row wrongly shown as the shopkeeper's own figure
-  /// invites a second look, a row wrongly shown as a default invites a shrug.
+  /// the safe direction: a row wrongly shown as somebody's own judgement invites
+  /// a second look, a row wrongly shown as a shipped default invites a shrug.
   static Source fromWire(String? s) =>
       s == Source.seed.wire ? Source.seed : Source.user;
 }
 
-/// One named unit rate on the rate card: what one hour, one sheet or one
-/// running foot costs, and the quantity rules that go with it.
-class Rate {
-  const Rate({
+/// The marker that says a saved run is made up.
+///
+/// db/seed/demo.sql gives every sample run this prefix and the interface shows a
+/// SAMPLE banner for any run whose reference carries it. The same string is
+/// declared in backend/domain, and scripts/verify.sh fails if the two halves
+/// disagree, because a marker only means something while both hold.
+const String sampleReferencePrefix = 'DEMO-';
+
+/// What a finding costs the reader, on a four-way axis that runs from most
+/// serious to least.
+///
+/// The axis is about how much of the question is still open after the finding,
+/// not about how alarming it sounds. That matters more here than it would in
+/// most tools, because the failure mode of a program that infers a policy from
+/// figures is to sound as though it has answered a question it has only
+/// narrowed.
+class Tier {
+  const Tier(this.value);
+
+  final int value;
+
+  /// Nothing in the catalogue reproduces the figures at all.
+  static const Tier noMatch = Tier(1);
+
+  /// A row of the file could not be read, so it took no part in the answer.
+  static const Tier input = Tier(2);
+
+  /// The figures do not settle the question.
+  static const Tier open = Tier(3);
+
+  /// Settled, and the report says why.
+  static const Tier proof = Tier(4);
+
+  static const int lowest = 1;
+  static const int highest = 4;
+
+  /// The four, in the order a report sorts them.
+  static const List<Tier> all = <Tier>[noMatch, input, open, proof];
+
+  bool get known => value >= lowest && value <= highest;
+
+  /// The tier in words. A tier outside the four says so rather than rendering as
+  /// a number the reader has no way to interpret.
+  String get label {
+    switch (value) {
+      case 1:
+        return 'nothing in the catalogue reproduces these figures';
+      case 2:
+        return 'this row could not be read';
+      case 3:
+        return 'the figures do not settle this';
+      case 4:
+        return 'settled, and here is why';
+      default:
+        return 'outside the four-way scale';
+    }
+  }
+
+  /// The one-word form, which is what the command line prints in its left column
+  /// and what the interface shows on a badge.
+  String get short {
+    switch (value) {
+      case 1:
+        return 'nomatch';
+      case 2:
+        return 'input';
+      case 3:
+        return 'open';
+      case 4:
+        return 'settled';
+      default:
+        return 'other';
+    }
+  }
+
+  @override
+  bool operator ==(Object other) => other is Tier && other.value == value;
+
+  @override
+  int get hashCode => value.hashCode;
+
+  @override
+  String toString() => 'Tier($value)';
+}
+
+/// One row of the rule book: something a report is allowed to say, with what a
+/// finding of that kind does not settle.
+class Rule {
+  const Rule({
     required this.code,
-    required this.label,
-    required this.unit,
-    required this.ratePaise,
-    required this.minQtyMilli,
-    required this.stepQtyMilli,
-    required this.maxQtyMilli,
+    required this.title,
+    required this.tier,
+    required this.explanation,
+    required this.leavesOpen,
     required this.active,
     required this.source,
   });
 
   final String code;
-  final String label;
-  final String unit;
-  final int ratePaise;
+  final String title;
+  final Tier tier;
+  final String explanation;
 
-  /// The smallest quantity this rate is ever billed at.
-  final int minQtyMilli;
-
-  /// The increment the quantity is billed in.
-  final int stepQtyMilli;
-
-  /// The largest quantity one line of this rate can carry.
-  final int maxQtyMilli;
+  /// What a finding of this kind does NOT settle. It travels with the finding
+  /// into the report and into the terminal, because the single largest way a
+  /// tool like this misleads is by sounding like it has answered a question it
+  /// has only narrowed.
+  final String leavesOpen;
   final bool active;
   final Source source;
 
   bool get isDefault => source.isDefault;
 
-  factory Rate.fromJson(Map<String, dynamic> json) => Rate(
-        code: json['code'] as String,
-        label: json['label'] as String,
-        unit: json['unit'] as String,
-        ratePaise: json['ratePaise'] as int,
-        minQtyMilli: json['minQtyMilli'] as int,
-        stepQtyMilli: json['stepQtyMilli'] as int,
-        maxQtyMilli: json['maxQtyMilli'] as int,
-        active: json['active'] as bool,
-        source: Source.fromWire(json['source'] as String?),
-      );
-
-  Rate copyWith({
-    String? label,
-    String? unit,
-    int? ratePaise,
-    int? minQtyMilli,
-    int? stepQtyMilli,
-    int? maxQtyMilli,
+  Rule copyWith({
+    String? title,
+    Tier? tier,
+    String? explanation,
+    String? leavesOpen,
     bool? active,
     Source? source,
   }) =>
-      Rate(
+      Rule(
         code: code,
-        label: label ?? this.label,
-        unit: unit ?? this.unit,
-        ratePaise: ratePaise ?? this.ratePaise,
-        minQtyMilli: minQtyMilli ?? this.minQtyMilli,
-        stepQtyMilli: stepQtyMilli ?? this.stepQtyMilli,
-        maxQtyMilli: maxQtyMilli ?? this.maxQtyMilli,
+        title: title ?? this.title,
+        tier: tier ?? this.tier,
+        explanation: explanation ?? this.explanation,
+        leavesOpen: leavesOpen ?? this.leavesOpen,
         active: active ?? this.active,
         source: source ?? this.source,
       );
+
+  static Rule fromJson(Map<String, dynamic> json) => Rule(
+        code: json['code'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        tier: Tier((json['tier'] as num?)?.toInt() ?? 0),
+        explanation: json['explanation'] as String? ?? '',
+        leavesOpen: json['leavesOpen'] as String? ?? '',
+        active: json['active'] as bool? ?? false,
+        source: Source.fromWire(json['source'] as String?),
+      );
 }
 
-/// An edit to one rate-card row. Every field is replaced, so there is no
-/// partial update whose omitted fields have to be guessed at.
-class RateUpdate {
-  const RateUpdate({
-    required this.label,
-    required this.unit,
-    required this.ratePaise,
-    required this.minQtyMilli,
-    required this.stepQtyMilli,
-    required this.maxQtyMilli,
+/// An edit to one rule. Every editable field is replaced, so there is no partial
+/// update whose omitted fields have to be guessed at.
+class RuleUpdate {
+  const RuleUpdate({
+    required this.title,
+    required this.tier,
+    required this.explanation,
+    required this.leavesOpen,
   });
 
-  final String label;
-  final String unit;
-  final int ratePaise;
-  final int minQtyMilli;
-  final int stepQtyMilli;
-  final int maxQtyMilli;
+  final String title;
+  final Tier tier;
+  final String explanation;
+  final String leavesOpen;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'label': label,
-        'unit': unit,
-        'ratePaise': ratePaise,
-        'minQtyMilli': minQtyMilli,
-        'stepQtyMilli': stepQtyMilli,
-        'maxQtyMilli': maxQtyMilli,
+        'title': title,
+        'tier': tier.value,
+        'explanation': explanation,
+        'leavesOpen': leavesOpen,
       };
 }
 
-/// Setting keys the pricing calculation reads.
-const String settingMinimumJobChargePaise = 'minimum_job_charge_paise';
-const String settingQuoteValidityDays = 'quote_validity_days';
-
-/// One whole-job pricing setting. Reference-seeded, so it carries provenance
-/// exactly as a rate does.
+/// One operational default.
 class Setting {
   const Setting({
     required this.key,
@@ -146,14 +233,6 @@ class Setting {
 
   bool get isDefault => source.isDefault;
 
-  factory Setting.fromJson(Map<String, dynamic> json) => Setting(
-        key: json['key'] as String,
-        label: json['label'] as String,
-        unit: json['unit'] as String,
-        valueInt: json['valueInt'] as int,
-        source: Source.fromWire(json['source'] as String?),
-      );
-
   Setting copyWith({int? valueInt, Source? source}) => Setting(
         key: key,
         label: label,
@@ -161,304 +240,604 @@ class Setting {
         valueInt: valueInt ?? this.valueInt,
         source: source ?? this.source,
       );
+
+  static Setting fromJson(Map<String, dynamic> json) => Setting(
+        key: json['key'] as String? ?? '',
+        label: json['label'] as String? ?? '',
+        unit: json['unit'] as String? ?? '',
+        valueInt: (json['valueInt'] as num?)?.toInt() ?? 0,
+        source: Source.fromWire(json['source'] as String?),
+      );
 }
 
-/// The settings the calculation actually uses, resolved from the stored rows.
-class PricingSettings {
-  const PricingSettings({
-    this.minimumJobChargePaise = 0,
-    this.quoteValidityDays = 0,
+/// One thing the report says, anchored where it can be checked.
+class Finding {
+  const Finding({
+    required this.findingNo,
+    required this.ruleCode,
+    required this.row,
+    required this.doc,
+    required this.line,
+    required this.field,
+    required this.excerpt,
+    required this.detail,
+    required this.tier,
+    required this.ruleTitle,
+    required this.explanation,
+    required this.leavesOpen,
   });
 
-  /// The least any job is charged at. Zero means the shop has no minimum, not
-  /// that the minimum is unknown.
-  final int minimumJobChargePaise;
+  final int findingNo;
+  final String ruleCode;
 
-  /// How long a quoted price stands.
-  final int quoteValidityDays;
+  /// The physical row of the input file, or 0 for a finding about the whole run.
+  final int row;
+  final String doc;
+  final String line;
+  final String field;
+  final String excerpt;
+  final String detail;
 
-  /// Resolves the stored rows. An unknown key is ignored and a missing key
-  /// stays zero, so a settings table that has not been seeded yet produces a
-  /// price with no minimum rather than an error. Ported from
-  /// `domain.PricingSettingsFrom`.
-  factory PricingSettings.from(List<Setting> settings) {
-    var minimum = 0;
-    var validity = 0;
-    for (final s in settings) {
-      if (s.key == settingMinimumJobChargePaise && s.valueInt > 0) {
-        minimum = s.valueInt;
-      } else if (s.key == settingQuoteValidityDays && s.valueInt > 0) {
-        validity = s.valueInt;
-      }
-    }
-    return PricingSettings(
-      minimumJobChargePaise: minimum,
-      quoteValidityDays: validity,
+  final Tier tier;
+  final String ruleTitle;
+  final String explanation;
+  final String leavesOpen;
+
+  /// The row as a report renders it: a dash where the finding is about the whole
+  /// run rather than about a row.
+  String get rowDisplay => row > 0 ? '$row' : '-';
+
+  /// The anchor, in the words every screen prints: the document, then the place
+  /// inside it, then the column.
+  String get where => <String>[doc, line, field]
+      .where((s) => s.isNotEmpty)
+      .join(' ');
+
+  static Finding fromJson(Map<String, dynamic> json) => Finding(
+        findingNo: (json['findingNo'] as num?)?.toInt() ?? 0,
+        ruleCode: json['ruleCode'] as String? ?? '',
+        row: (json['row'] as num?)?.toInt() ?? 0,
+        doc: json['doc'] as String? ?? '',
+        line: json['line'] as String? ?? '',
+        field: json['field'] as String? ?? '',
+        excerpt: json['excerpt'] as String? ?? '',
+        detail: json['detail'] as String? ?? '',
+        tier: Tier((json['tier'] as num?)?.toInt() ?? 0),
+        ruleTitle: json['ruleTitle'] as String? ?? '',
+        explanation: json['explanation'] as String? ?? '',
+        leavesOpen: json['leavesOpen'] as String? ?? '',
+      );
+}
+
+/// A document that would tell two surviving candidates apart.
+class Witness {
+  const Witness({
+    required this.rows,
+    required this.ask,
+    required this.aValue,
+    required this.bValue,
+    required this.aFigure,
+    required this.bFigure,
+    required this.aPolicy,
+    required this.bPolicy,
+  });
+
+  /// The probe written as a file: the header, the lines, then the total row,
+  /// with the counterparty's columns left blank for them to fill in.
+  final List<String> rows;
+
+  /// The figure the two candidates disagree about.
+  final String ask;
+  final String aValue;
+  final String bValue;
+  final String aFigure;
+  final String bFigure;
+  final String aPolicy;
+  final String bPolicy;
+
+  String get fileText => '${rows.join('\n')}\n';
+
+  static Witness? fromJson(Map<String, dynamic>? json) {
+    if (json == null) return null;
+    return Witness(
+      rows: ((json['rows'] as List<dynamic>?) ?? <dynamic>[])
+          .map((r) => r as String)
+          .toList(),
+      ask: json['ask'] as String? ?? '',
+      aValue: json['aValue'] as String? ?? '',
+      bValue: json['bValue'] as String? ?? '',
+      aFigure: json['aFigure'] as String? ?? '',
+      bFigure: json['bFigure'] as String? ?? '',
+      aPolicy: json['aPolicy'] as String? ?? '',
+      bPolicy: json['bPolicy'] as String? ?? '',
     );
   }
 }
 
-/// One requested line: a quantity of one rate-card rate. The price is not in
-/// here — it comes from the rate card, so a customer cannot be quoted a rate
-/// the shop does not have.
-class LineDraft {
-  const LineDraft({
-    required this.rateCode,
-    required this.description,
-    required this.quantityMilli,
+/// What the file settled about one dimension.
+class DimensionVerdict {
+  const DimensionVerdict({
+    required this.dimension,
+    required this.values,
+    required this.inertFor,
+    required this.inertProofText,
+    required this.determined,
+    required this.witness,
+    required this.witnessProbes,
+    required this.witnessSearched,
   });
 
-  final String rateCode;
-  final String description;
-  final int quantityMilli;
+  final String dimension;
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
-        'rateCode': rateCode,
-        'description': description,
-        'quantityMilli': quantityMilli,
-      };
-}
+  /// The values still standing among the survivors, counting only survivors for
+  /// which the dimension is live.
+  final List<String> values;
 
-/// A job as the shopkeeper entered it, on its way to being saved.
-class JobDraft {
-  const JobDraft({
-    required this.reference,
-    required this.title,
-    required this.customer,
-    required this.jobDate,
-    required this.notes,
-    required this.lines,
-  });
+  /// The surviving stages under which this dimension cannot matter at all.
+  final List<String> inertFor;
+  final String inertProofText;
+  final bool determined;
+  final Witness? witness;
+  final int witnessProbes;
+  final bool witnessSearched;
 
-  final String reference;
-  final String title;
-  final String customer;
-  final JobDate jobDate;
-  final String notes;
-  final List<LineDraft> lines;
+  String get label => dimensionLabel(dimension);
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
-        'reference': reference,
-        'title': title,
-        'customer': customer,
-        'jobDate': jobDate.toString(),
-        'notes': notes,
-        'lines': lines.map((l) => l.toJson()).toList(),
-      };
-}
+  /// True when one value is left among the survivors that exercise the dimension
+  /// at all, while other survivors make it inert. It is a weaker claim than
+  /// [determined] and the interface prints it as a weaker one.
+  bool get determinedWhereLive =>
+      !determined && values.length == 1 && inertFor.isNotEmpty;
 
-/// One priced line.
-///
-/// The four flags are on it because a billed quantity that differs from the
-/// requested one is a different figure, and the screen has to be able to say
-/// which rule changed it.
-class QuoteLine {
-  const QuoteLine({
-    required this.lineNo,
-    required this.rateCode,
-    required this.label,
-    required this.description,
-    required this.unit,
-    required this.quantityMilli,
-    required this.billedQuantityMilli,
-    required this.unitRatePaise,
-    required this.amountPaise,
-    required this.minimumApplied,
-    required this.roundedUpToStep,
-    required this.clampedAtMaximum,
-    required this.notBillable,
-  });
-
-  final int lineNo;
-  final String rateCode;
-  final String label;
-  final String description;
-  final String unit;
-  final int quantityMilli;
-  final int billedQuantityMilli;
-  final int unitRatePaise;
-  final int amountPaise;
-  final bool minimumApplied;
-  final bool roundedUpToStep;
-  final bool clampedAtMaximum;
-  final bool notBillable;
-
-  /// Whether the billed quantity differs from the requested one for any reason.
-  bool get adjusted =>
-      notBillable || clampedAtMaximum || minimumApplied || roundedUpToStep;
-
-  factory QuoteLine.fromJson(Map<String, dynamic> json) => QuoteLine(
-        lineNo: json['lineNo'] as int,
-        rateCode: json['rateCode'] as String,
-        label: json['label'] as String,
-        description: json['description'] as String,
-        unit: json['unit'] as String,
-        quantityMilli: json['quantityMilli'] as int,
-        billedQuantityMilli: json['billedQuantityMilli'] as int,
-        unitRatePaise: json['unitRatePaise'] as int,
-        amountPaise: json['amountPaise'] as int,
-        minimumApplied: json['minimumApplied'] as bool,
-        roundedUpToStep: json['roundedUpToStep'] as bool,
-        clampedAtMaximum: json['clampedAtMaximum'] as bool,
-        notBillable: json['notBillable'] as bool,
-      );
-}
-
-/// A priced job.
-///
-/// When [ok] is false there is no price: [totalPaise] is zero and [note]
-/// carries the neutral wording the screen shows instead of a figure.
-class Quote {
-  const Quote({
-    required this.lines,
-    required this.subtotalPaise,
-    required this.minimumChargePaise,
-    required this.minimumApplied,
-    required this.totalPaise,
-    required this.billableLines,
-    required this.validUntil,
-    required this.ok,
-    required this.note,
-  });
-
-  final List<QuoteLine> lines;
-  final int subtotalPaise;
-  final int minimumChargePaise;
-  final bool minimumApplied;
-  final int totalPaise;
-  final int billableLines;
-  final JobDate validUntil;
-  final bool ok;
-  final String note;
-
-  factory Quote.fromJson(Map<String, dynamic> json) => Quote(
-        lines: (json['lines'] as List<dynamic>? ?? <dynamic>[])
-            .map((l) => QuoteLine.fromJson(l as Map<String, dynamic>))
+  static DimensionVerdict fromJson(Map<String, dynamic> json) =>
+      DimensionVerdict(
+        dimension: json['dimension'] as String? ?? '',
+        values: ((json['values'] as List<dynamic>?) ?? <dynamic>[])
+            .map((v) => v as String)
             .toList(),
-        subtotalPaise: json['subtotalPaise'] as int,
-        minimumChargePaise: json['minimumChargePaise'] as int,
-        minimumApplied: json['minimumApplied'] as bool,
-        totalPaise: json['totalPaise'] as int,
-        billableLines: json['billableLines'] as int,
-        validUntil:
-            JobDate.tryParse(json['validUntil'] as String? ?? '') ?? JobDate.zero,
-        ok: json['ok'] as bool,
-        note: json['note'] as String? ?? '',
+        inertFor: ((json['inertFor'] as List<dynamic>?) ?? <dynamic>[])
+            .map((v) => v as String)
+            .toList(),
+        inertProofText: json['inertProof'] as String? ?? '',
+        determined: json['determined'] as bool? ?? false,
+        witness: Witness.fromJson(json['witness'] as Map<String, dynamic>?),
+        witnessProbes: (json['witnessProbes'] as num?)?.toInt() ?? 0,
+        witnessSearched: json['witnessSearched'] as bool? ?? false,
       );
 }
 
-/// One saved line of a saved job. Every figure on it is a snapshot taken when
-/// the job was priced, so an edit to the rate card cannot move a price a
-/// customer has already been given.
-class JobLine {
-  const JobLine({
-    required this.lineNo,
-    required this.rateCode,
-    required this.description,
-    required this.unit,
-    required this.quantityMilli,
-    required this.billedQuantityMilli,
-    required this.unitRatePaise,
-    required this.amountPaise,
-    required this.minimumApplied,
-    required this.roundedUpToStep,
-    required this.clampedAtMaximum,
+/// The nearest candidate when nothing matched, and the shape of its error.
+class BestFit {
+  const BestFit({
+    required this.policy,
+    required this.matched,
+    required this.totalError,
+    required this.residuals,
+    required this.residualsTruncated,
+    required this.stepGcd,
+    required this.stepOutsideCatalogue,
   });
 
-  final int lineNo;
-  final String rateCode;
-  final String description;
-  final String unit;
-  final int quantityMilli;
-  final int billedQuantityMilli;
-  final int unitRatePaise;
-  final int amountPaise;
-  final bool minimumApplied;
-  final bool roundedUpToStep;
-  final bool clampedAtMaximum;
+  final String policy;
+  final int matched;
+  final String totalError;
+  final List<String> residuals;
+  final bool residualsTruncated;
 
-  bool get adjusted => minimumApplied || roundedUpToStep || clampedAtMaximum;
+  /// The largest amount that divides every figure the counterparty stated.
+  final String stepGcd;
+  final bool stepOutsideCatalogue;
 
-  factory JobLine.fromJson(Map<String, dynamic> json) => JobLine(
-        lineNo: json['lineNo'] as int,
-        rateCode: json['rateCode'] as String,
-        description: json['description'] as String,
-        unit: json['unit'] as String,
-        quantityMilli: json['quantityMilli'] as int,
-        billedQuantityMilli: json['billedQuantityMilli'] as int,
-        unitRatePaise: json['unitRatePaise'] as int,
-        amountPaise: json['amountPaise'] as int,
-        minimumApplied: json['minimumApplied'] as bool,
-        roundedUpToStep: json['roundedUpToStep'] as bool,
-        clampedAtMaximum: json['clampedAtMaximum'] as bool,
+  static BestFit? fromJson(Map<String, dynamic>? json) {
+    if (json == null) return null;
+    return BestFit(
+      policy: (json['policy'] as Map<String, dynamic>?)?['oneLine'] as String? ?? '',
+      matched: (json['matched'] as num?)?.toInt() ?? 0,
+      totalError: json['totalError'] as String? ?? '',
+      residuals: ((json['residuals'] as List<dynamic>?) ?? <dynamic>[])
+          .map((v) => v as String)
+          .toList(),
+      residualsTruncated: json['residualsTruncated'] as bool? ?? false,
+      stepGcd: json['stepGcd'] as String? ?? '',
+      stepOutsideCatalogue: json['stepOutsideCatalogue'] as bool? ?? false,
+    );
+  }
+}
+
+/// What the replay concluded: how large the space was, what is left of it, what
+/// was settled and what was not.
+class Verdict {
+  const Verdict({
+    required this.tuples,
+    required this.behaviours,
+    required this.observedBehaviours,
+    required this.survivors,
+    required this.survivorCount,
+    required this.eliminated,
+    required this.spaceComplete,
+    required this.missingDimensions,
+    required this.narrowed,
+    required this.spaceSummary,
+    required this.inert,
+    required this.dimensionVerdicts,
+    required this.named,
+    required this.minObservations,
+    required this.observations,
+    required this.bestFit,
+  });
+
+  /// The raw cross product of the catalogue.
+  final int tuples;
+
+  /// How many of those tuples are distinct FUNCTIONS. The difference is the
+  /// inert dimensions, and it is proved before anything is replayed.
+  final int behaviours;
+
+  /// How many distinct sets of figures those functions produced on this file.
+  final int observedBehaviours;
+
+  final List<String> survivors;
+  final int survivorCount;
+
+  /// How many candidates the figures ruled out. A report that has eliminated
+  /// nothing has learnt nothing, whatever is left standing.
+  final int eliminated;
+
+  final bool spaceComplete;
+  final List<String> missingDimensions;
+  final bool narrowed;
+  final String spaceSummary;
+  final List<InertSummary> inert;
+  final List<DimensionVerdict> dimensionVerdicts;
+
+  /// Whether this report is allowed to name a policy at all.
+  final bool named;
+  final int minObservations;
+  final int observations;
+  final BestFit? bestFit;
+
+  static const Verdict empty = Verdict(
+    tuples: 0,
+    behaviours: 0,
+    observedBehaviours: 0,
+    survivors: <String>[],
+    survivorCount: 0,
+    eliminated: 0,
+    spaceComplete: true,
+    missingDimensions: <String>[],
+    narrowed: false,
+    spaceSummary: '',
+    inert: <InertSummary>[],
+    dimensionVerdicts: <DimensionVerdict>[],
+    named: false,
+    minObservations: 0,
+    observations: 0,
+    bestFit: null,
+  );
+
+  static Verdict fromJson(Map<String, dynamic> json) => Verdict(
+        tuples: (json['tuples'] as num?)?.toInt() ?? 0,
+        behaviours: (json['behaviours'] as num?)?.toInt() ?? 0,
+        observedBehaviours: (json['observedBehaviours'] as num?)?.toInt() ?? 0,
+        survivors: ((json['survivors'] as List<dynamic>?) ?? <dynamic>[])
+            .map((v) => (v as Map<String, dynamic>)['oneLine'] as String? ?? '')
+            .toList(),
+        survivorCount: (json['survivorCount'] as num?)?.toInt() ?? 0,
+        eliminated: (json['eliminated'] as num?)?.toInt() ?? 0,
+        spaceComplete: json['spaceComplete'] as bool? ?? true,
+        missingDimensions:
+            ((json['missingDimensions'] as List<dynamic>?) ?? <dynamic>[])
+                .map((v) => v as String)
+                .toList(),
+        narrowed: json['narrowed'] as bool? ?? false,
+        spaceSummary: json['spaceSummary'] as String? ?? '',
+        inert: ((json['inert'] as List<dynamic>?) ?? <dynamic>[]).map((v) {
+          final m = v as Map<String, dynamic>;
+          return InertSummary(
+            stage: m['stage'] as String? ?? '',
+            inertFor: ((m['inert'] as List<dynamic>?) ?? <dynamic>[])
+                .map((s) => s as String)
+                .toList(),
+            tuples: (m['tuples'] as num?)?.toInt() ?? 0,
+            behaviours: (m['behaviours'] as num?)?.toInt() ?? 0,
+          );
+        }).toList(),
+        dimensionVerdicts:
+            ((json['dimensions'] as List<dynamic>?) ?? <dynamic>[])
+                .map((v) => DimensionVerdict.fromJson(v as Map<String, dynamic>))
+                .toList(),
+        named: json['named'] as bool? ?? false,
+        minObservations: (json['minObservations'] as num?)?.toInt() ?? 0,
+        observations: (json['observations'] as num?)?.toInt() ?? 0,
+        bestFit: BestFit.fromJson(json['bestFit'] as Map<String, dynamic>?),
       );
 }
 
-/// A saved, priced job.
-class Job {
-  const Job({
+/// Everything one run of the replay concluded.
+class Report {
+  const Report({
+    required this.filename,
+    required this.rowCount,
+    required this.documentCount,
+    required this.observationCount,
+    required this.findings,
+    required this.tierCounts,
+    required this.truncated,
+    required this.truncatedAt,
+    required this.tooLarge,
+    required this.sizeBytes,
+    required this.limitBytes,
+    required this.rowLimit,
+    required this.rulesConsidered,
+    required this.verdict,
+  });
+
+  final String filename;
+  final int rowCount;
+  final int documentCount;
+
+  /// How many of the counterparty's figures were found and compared. It is the
+  /// number that decides whether the report is allowed to name a policy.
+  final int observationCount;
+  final List<Finding> findings;
+
+  /// How many findings landed in each tier, indexed by tier number 1 to 4. Index
+  /// 0 counts findings whose rule carries a tier outside the four-way scale.
+  final List<int> tierCounts;
+
+  final bool truncated;
+  final int truncatedAt;
+  final bool tooLarge;
+  final int sizeBytes;
+  final int limitBytes;
+  final int rowLimit;
+  final int rulesConsidered;
+  final Verdict verdict;
+
+  int get findingCount => findings.length;
+
+  /// How many findings are the kind that make a file unclean.
+  int get openOrWrong =>
+      tierCounts[Tier.noMatch.value] +
+      tierCounts[Tier.input.value] +
+      tierCounts[Tier.open.value] +
+      tierCounts[0];
+
+  /// Whether the file was read, every figure in it was reproduced by something
+  /// in the catalogue, and nothing was left open.
+  ///
+  /// It is deliberately NOT "the report has no findings". Most of what this app
+  /// prints is good news, and a report full of that has answered the question
+  /// rather than failed.
+  bool get clean => !tooLarge && openOrWrong == 0;
+
+  static Report fromJson(Map<String, dynamic> json) {
+    final counts = List<int>.filled(5, 0);
+    for (final v in (json['tierCounts'] as List<dynamic>?) ?? <dynamic>[]) {
+      final m = v as Map<String, dynamic>;
+      final tier = (m['tier'] as num?)?.toInt() ?? 0;
+      if (tier >= 0 && tier < counts.length) {
+        counts[tier] = (m['count'] as num?)?.toInt() ?? 0;
+      }
+    }
+    return Report(
+      filename: json['filename'] as String? ?? '',
+      rowCount: (json['rowCount'] as num?)?.toInt() ?? 0,
+      documentCount: (json['documentCount'] as num?)?.toInt() ?? 0,
+      observationCount: (json['observationCount'] as num?)?.toInt() ?? 0,
+      findings: ((json['findings'] as List<dynamic>?) ?? <dynamic>[])
+          .map((f) => Finding.fromJson(f as Map<String, dynamic>))
+          .toList(),
+      tierCounts: counts,
+      truncated: json['truncated'] as bool? ?? false,
+      truncatedAt: (json['truncatedAt'] as num?)?.toInt() ?? 0,
+      tooLarge: json['tooLarge'] as bool? ?? false,
+      sizeBytes: (json['sizeBytes'] as num?)?.toInt() ?? 0,
+      limitBytes: (json['limitBytes'] as num?)?.toInt() ?? 0,
+      rowLimit: (json['rowLimit'] as num?)?.toInt() ?? 0,
+      rulesConsidered: (json['rulesConsidered'] as num?)?.toInt() ?? 0,
+      verdict: Verdict.fromJson(
+          (json['verdict'] as Map<String, dynamic>?) ?? <String, dynamic>{}),
+    );
+  }
+}
+
+/// A saved run: the file it was produced from, and the findings that came out of
+/// it.
+class Run {
+  const Run({
     required this.id,
     required this.reference,
     required this.title,
-    required this.customer,
-    required this.jobDate,
-    required this.validUntil,
-    required this.notes,
-    required this.subtotalPaise,
-    required this.minimumChargePaise,
-    required this.minimumApplied,
-    required this.totalPaise,
-    required this.lines,
+    required this.filename,
+    required this.runDate,
+    required this.rowCount,
+    required this.findingCount,
+    required this.sourceText,
+    required this.findings,
   });
 
   final int id;
   final String reference;
   final String title;
-  final String customer;
-  final JobDate jobDate;
-  final JobDate validUntil;
-  final String notes;
-  final int subtotalPaise;
-  final int minimumChargePaise;
-  final bool minimumApplied;
-  final int totalPaise;
+  final String filename;
+  final String runDate;
+  final int rowCount;
+  final int findingCount;
+  final String sourceText;
+  final List<Finding> findings;
 
-  /// Populated by [ApiClient.getJob] and left empty by [ApiClient.listJobs].
-  final List<JobLine> lines;
+  /// Whether this run is one of the made-up ones.
+  bool get isSample =>
+      reference.toUpperCase().startsWith(sampleReferencePrefix);
 
-  /// Whether this row came from the sample data the server applies under
-  /// `--seed=demo`. The demo seed gives every one of its jobs this prefix, and
-  /// the interface uses it to keep the SAMPLE banner up: a made-up job shown
-  /// without a label is a false claim.
-  bool get isSample => reference.startsWith(sampleReferencePrefix);
-
-  /// The prefix db/seed/demo.sql gives every job it inserts.
-  ///
-  /// This one string is what separates fiction from the shop's own work, so it
-  /// is held in three places that are checked against each other rather than in
-  /// this one: `domain.SampleReferencePrefix` in the Go backend rejects a real
-  /// job that tries to claim it, `scripts/verify.sh` check 28 reads the string
-  /// out of both languages and out of the demo-seeded database and fails if any
-  /// of the three disagree. An app that rewrites db/seed/demo.sql with its own
-  /// trade's samples and forgets the prefix fails the gate rather than shipping
-  /// invented jobs presented as real ones.
-  static const String sampleReferencePrefix = 'DEMO-';
-
-  factory Job.fromJson(Map<String, dynamic> json) => Job(
-        id: json['id'] as int,
-        reference: json['reference'] as String,
-        title: json['title'] as String,
-        customer: json['customer'] as String,
-        jobDate: JobDate.tryParse(json['jobDate'] as String? ?? '') ?? JobDate.zero,
-        validUntil:
-            JobDate.tryParse(json['validUntil'] as String? ?? '') ?? JobDate.zero,
-        notes: json['notes'] as String? ?? '',
-        subtotalPaise: json['subtotalPaise'] as int,
-        minimumChargePaise: json['minimumChargePaise'] as int,
-        minimumApplied: json['minimumApplied'] as bool,
-        totalPaise: json['totalPaise'] as int,
-        lines: (json['lines'] as List<dynamic>? ?? <dynamic>[])
-            .map((l) => JobLine.fromJson(l as Map<String, dynamic>))
+  static Run fromJson(Map<String, dynamic> json) => Run(
+        id: (json['id'] as num?)?.toInt() ?? 0,
+        reference: json['reference'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        filename: json['filename'] as String? ?? '',
+        runDate: json['runDate'] as String? ?? '',
+        rowCount: (json['rowCount'] as num?)?.toInt() ?? 0,
+        findingCount: (json['findingCount'] as num?)?.toInt() ?? 0,
+        sourceText: json['sourceText'] as String? ?? '',
+        findings: ((json['findings'] as List<dynamic>?) ?? <dynamic>[])
+            .map((f) => Finding.fromJson(f as Map<String, dynamic>))
             .toList(),
       );
 }
+
+/// A run somebody asked to keep.
+class RunDraft {
+  const RunDraft({
+    required this.reference,
+    required this.title,
+    required this.filename,
+    required this.runDate,
+    required this.source,
+  });
+
+  final String reference;
+  final String title;
+  final String filename;
+  final String runDate;
+  final String source;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'reference': reference,
+        'title': title,
+        'filename': filename,
+        'runDate': runDate,
+        'source': source,
+      };
+}
+
+/// The six figures the replay uses, resolved from the stored rows.
+class ReplaySettings {
+  const ReplaySettings({
+    required this.minObservations,
+    required this.maxFindings,
+    required this.maxRows,
+    required this.maxBytes,
+    required this.witnessBudget,
+    required this.excerptChars,
+  });
+
+  final int minObservations;
+  final int maxFindings;
+  final int maxRows;
+  final int maxBytes;
+  final int witnessBudget;
+  final int excerptChars;
+
+  /// The shipped figures, used when a row is missing or carries a value of zero,
+  /// so a database that has not been seeded yet still produces a report.
+  static const ReplaySettings shipped = ReplaySettings(
+    minObservations: 5,
+    maxFindings: 500,
+    maxRows: 5000,
+    maxBytes: 2000000,
+    witnessBudget: 20000,
+    excerptChars: 160,
+  );
+
+  static ReplaySettings from(List<Setting> settings) {
+    var out = shipped;
+    for (final s in settings) {
+      if (s.valueInt <= 0) continue;
+      switch (s.key) {
+        case settingMinObservations:
+          out = out._with(minObservations: s.valueInt);
+        case settingMaxFindings:
+          out = out._with(maxFindings: s.valueInt);
+        case settingMaxRows:
+          out = out._with(maxRows: s.valueInt);
+        case settingMaxBytes:
+          out = out._with(maxBytes: s.valueInt);
+        case settingWitnessBudget:
+          out = out._with(witnessBudget: s.valueInt);
+        case settingExcerptChars:
+          out = out._with(excerptChars: s.valueInt);
+      }
+    }
+    return out;
+  }
+
+  ReplaySettings _with({
+    int? minObservations,
+    int? maxFindings,
+    int? maxRows,
+    int? maxBytes,
+    int? witnessBudget,
+    int? excerptChars,
+  }) =>
+      ReplaySettings(
+        minObservations: minObservations ?? this.minObservations,
+        maxFindings: maxFindings ?? this.maxFindings,
+        maxRows: maxRows ?? this.maxRows,
+        maxBytes: maxBytes ?? this.maxBytes,
+        witnessBudget: witnessBudget ?? this.witnessBudget,
+        excerptChars: excerptChars ?? this.excerptChars,
+      );
+}
+
+// The setting keys, spelled exactly as db/seed/reference.sql spells them.
+const String settingMinObservations = 'min_observations_to_name';
+const String settingMaxFindings = 'max_findings_per_report';
+const String settingMaxRows = 'max_input_rows';
+const String settingMaxBytes = 'max_input_bytes';
+const String settingWitnessBudget = 'witness_probe_budget';
+const String settingExcerptChars = 'excerpt_chars';
+
+/// The largest file this app will save, restated from the replay_run column's
+/// own constraint.
+const int maxSourceChars = 2000000;
+
+/// The limits a setting edit is checked against, so a rejection names the field
+/// instead of arriving later as a refusal nobody was warned about.
+String? validateSettingValue(String key, int value) {
+  if (value <= 0) return 'the value must be greater than zero';
+  switch (key) {
+    case settingMinObservations:
+      if (value > 100000) return 'a report cannot wait for more than 100000 figures';
+    case settingMaxFindings:
+      if (value > 100000) return 'a report cannot carry more than 100000 findings';
+    case settingMaxRows:
+      if (value > 200000) {
+        return 'this app does not read more than 200000 rows in one file';
+      }
+    case settingMaxBytes:
+      if (value > maxSourceChars) {
+        return 'this app does not read files larger than $maxSourceChars bytes';
+      }
+    case settingWitnessBudget:
+      if (value > 1000000) {
+        return 'the witness search does not try more than 1000000 probe rows';
+      }
+    case settingExcerptChars:
+      if (value > 2000) return 'an excerpt cannot be longer than 2000 characters';
+  }
+  return null;
+}
+
+/// The nine columns of the input file, in the order the header is written.
+const List<String> requiredColumns = <String>[
+  'doc',
+  'line',
+  'qty',
+  'unit_price',
+  'discount',
+  'tax',
+  'their_net',
+  'their_tax',
+  'their_gross',
+];
+
+/// The header this app writes when it prints a witness document.
+final String headerLine = requiredColumns.join(',');
+
+/// What the `line` column says on the row carrying a document's own figures.
+const String totalLineLabel = 'total';
+
+/// Re-exported so a screen can render a figure without reaching into the
+/// arithmetic.
+String formatFigure(int value) => micros(value);

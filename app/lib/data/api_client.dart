@@ -4,45 +4,54 @@ import '../domain/models.dart';
 ///
 /// There are two implementations behind this one interface: [HttpApiClient],
 /// which talks to the Go binary on localhost, and [DemoApiClient], which is an
-/// in-memory Dart implementation seeded with the same values as
-/// db/seed/reference.sql and db/seed/demo.sql. The screens are identical in
-/// both; nothing above this line knows which one it has.
+/// in-memory Dart implementation carrying the same catalogue and rule book as
+/// db/seed/reference.sql and the same sample files as db/seed/demo.sql. The
+/// screens are identical in both; nothing above this line knows which one it
+/// has.
 abstract class ApiClient {
-  /// The rate card, ordered by code. Retired rows are included only when
+  /// The policy catalogue, ordered by dimension and then by the order the
+  /// catalogue gives its values. Retired values are included only when
   /// [includeRetired] is true.
-  Future<List<Rate>> listRates({bool includeRetired = false});
+  Future<List<CatalogueValue>> listCatalogue({bool includeRetired = false});
 
-  /// Replaces the editable fields of one rate. The write marks the row as the
-  /// shopkeeper's, permanently: the next reference seed will not touch it
+  /// Retires or restores one catalogue value. The write marks the row as
+  /// somebody's own, permanently: the next reference seed will not touch it
   /// again, and nothing anywhere sets a row back to a shipped default.
-  Future<Rate> updateRate(String code, RateUpdate update);
-
-  /// Retires or restores one rate. Retiring is how a reference row is taken out
-  /// of use; deleting it would only invite the next reference seed to put it
-  /// back.
-  Future<Rate> setRateActive(String code, {required bool active});
-
-  /// The whole-job pricing settings, ordered by key.
-  Future<List<Setting>> listSettings();
-
-  /// Replaces one setting's value and marks the row as the shopkeeper's.
-  Future<Setting> updateSetting(String key, int valueInt);
-
-  /// Prices a job without saving it.
-  Future<Quote> estimate({
-    required String jobDate,
-    required List<LineDraft> lines,
+  Future<CatalogueValue> setCatalogueActive(
+    String dimension,
+    String code, {
+    required bool active,
   });
 
-  /// Saved jobs, newest first, without their lines. A [limit] of zero means the
-  /// service's own default.
-  Future<List<Job>> listJobs({int limit = 0});
+  /// The rule book, ordered by code.
+  Future<List<Rule>> listRules({bool includeRetired = false});
 
-  /// One saved job with its lines.
-  Future<Job> getJob(int id);
+  /// Replaces the editable fields of one rule and marks the row as somebody's
+  /// own.
+  Future<Rule> updateRule(String code, RuleUpdate update);
 
-  /// Saves a job at the price it was quoted.
-  Future<Job> createJob(JobDraft draft);
+  /// Retires or restores one rule. Retiring is how a rule is taken out of use;
+  /// deleting it would only invite the next reference seed to put it back.
+  Future<Rule> setRuleActive(String code, {required bool active});
+
+  /// The replay's operational settings, ordered by key.
+  Future<List<Setting>> listSettings();
+
+  /// Replaces one setting's value and marks the row as somebody's own.
+  Future<Setting> updateSetting(String key, int valueInt);
+
+  /// Replays a file and returns the report. Nothing is saved.
+  Future<Report> replay({required String filename, required String source});
+
+  /// Saved runs, newest first, without their findings. A [limit] of zero means
+  /// the service's own default.
+  Future<List<Run>> listRuns({int limit = 0});
+
+  /// One saved run with its findings.
+  Future<Run> getRun(int id);
+
+  /// Saves a run over a file.
+  Future<Run> createRun(RunDraft draft);
 }
 
 /// A request the service refused.

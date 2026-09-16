@@ -3,13 +3,13 @@ import 'package:flutter/material.dart';
 import '../domain/models.dart';
 import '../theme.dart';
 
-/// Says, on screen, whether a figure is still the value this app shipped with
-/// or a number the shopkeeper put there.
+/// Says, on screen, whether a row is still exactly as this app shipped it or a
+/// judgement somebody here has made.
 ///
 /// This is the reference-seed provenance rule surfacing in the interface. A
-/// shipped default is a placeholder with no source behind it, and presenting it
-/// next to an edited figure with no way to tell them apart would let a guess be
-/// read as research.
+/// rounding mode that is in use because it shipped that way and one somebody
+/// deliberately kept are different things, and showing them side by side with no
+/// way to tell them apart would let one be read as the other.
 class ProvenanceChip extends StatelessWidget {
   const ProvenanceChip({required this.source, super.key});
 
@@ -17,12 +17,13 @@ class ProvenanceChip extends StatelessWidget {
 
   /// The words on the chip. They are also what the tests look for, so the
   /// wording cannot drift without a test noticing.
-  static const String defaultLabel = 'Shipped default';
-  static const String ownLabel = 'Your figure';
+  static const String defaultLabel = 'As shipped';
+  static const String ownLabel = 'Your decision';
 
-  /// The sentence under a default, spelled out rather than implied.
+  /// The sentence under a shipped row, spelled out rather than implied.
   static const String defaultExplanation =
-      'Editable default, uncited — change it to your own rate.';
+      'Editable default, uncited — change it and this app will never '
+      'overwrite it.';
 
   @override
   Widget build(BuildContext context) {
@@ -53,25 +54,24 @@ class ProvenanceChip extends StatelessWidget {
   }
 }
 
-/// The banner that stays up while made-up rows are on screen.
+/// The banner that stays up while made-up runs are on screen.
 ///
-/// It goes away when the sample rows do, and not before: a demonstration that
-/// looks like a real shop's figures is a false claim, whatever the copy
+/// It goes away when the sample runs do, and not before: a demonstration that
+/// looks like somebody's own settlement file is a false claim, whatever the copy
 /// underneath says.
 class SampleDataBanner extends StatelessWidget {
   const SampleDataBanner({super.key});
 
   /// What the banner says, and only what the app can actually do.
   ///
-  /// It used to say "Delete them or start your own to clear this notice", and
-  /// neither half was true: there is no delete anywhere in this app, and saving
-  /// real jobs does not clear the notice, because it is shown while ANY job is
-  /// a sample. An instruction the product does not implement is a false claim
-  /// in shipped copy, so the banner now says where the rows came from and
-  /// stops there.
+  /// There is no delete anywhere in this app and saving a real run does not
+  /// clear the notice, because it is shown while ANY run is a sample. An
+  /// instruction the product does not implement is a false claim in shipped
+  /// copy, so the banner says where the rows came from and stops there.
   static const String message =
-      'SAMPLE DATA — the jobs marked ${Job.sampleReferencePrefix} are made up. '
-      'They are here because this copy was started with --seed=demo.';
+      'SAMPLE DATA — the runs marked $sampleReferencePrefix are made up, and so '
+      'are the documents inside them. They are here because this copy was '
+      'started with --seed=demo.';
 
   @override
   Widget build(BuildContext context) {

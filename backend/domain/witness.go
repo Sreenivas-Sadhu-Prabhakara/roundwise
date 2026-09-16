@@ -34,6 +34,16 @@ type Witness struct {
 // FileText is the witness as a file, ready to be saved or pasted.
 func (w Witness) FileText() string { return strings.Join(w.Rows, "\n") + "\n" }
 
+// LineRows is the witness's line rows on one line, for the place a report has
+// room to quote only one. It leaves out the header, which is the same every
+// time, and the total row, which states nothing.
+func (w Witness) LineRows() string {
+	if len(w.Rows) < 3 {
+		return strings.Join(w.Rows, " ; ")
+	}
+	return strings.Join(w.Rows[1:len(w.Rows)-1], " ; ")
+}
+
 // findWitness looks for a document that tells two of the surviving values of one
 // dimension apart.
 //

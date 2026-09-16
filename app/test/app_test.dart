@@ -1,80 +1,86 @@
-import 'package:roundwise_app/data/demo_api_client.dart';
-import 'package:roundwise_app/main.dart';
-import 'package:roundwise_app/screens/jobs_screen.dart';
-import 'package:roundwise_app/screens/quote_screen.dart';
-import 'package:roundwise_app/screens/rate_card_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:roundwise_app/data/demo_api_client.dart';
+import 'package:roundwise_app/main.dart';
+import 'package:roundwise_app/screens/policy_space_screen.dart';
+import 'package:roundwise_app/screens/replay_screen.dart';
+import 'package:roundwise_app/screens/rule_book_screen.dart';
+import 'package:roundwise_app/screens/runs_screen.dart';
 
-import 'support/harness.dart';
-
-/// The whole app, end to end against the in-memory adapter: the three screens
-/// exist, switching between them keeps a half-filled form, and a rate-card edit
-/// reaches the pricing screen rather than leaving a stale rate behind it.
+/// The app itself: four screens, and nothing else.
 void main() {
-  testWidgets('the app opens on the pricing screen', (tester) async {
-    useTallSurface(tester);
-    await tester.pumpWidget(JobPricingApp(client: DemoApiClient()));
-    await tester.pumpAndSettle();
+  testWidgets('it opens on the replay screen', (tester) async {
+    tester.view.physicalSize = const Size(1200, 4000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
-    expect(find.byType(QuoteScreen), findsOneWidget);
-    expect(find.text('Price a job'), findsWidgets);
+    await tester.pumpWidget(RoundwiseApp(client: DemoApiClient()));
+    await tester.pumpAndSettle();
+    expect(find.byType(ReplayScreen), findsOneWidget);
   });
 
-  testWidgets('each destination reaches its screen', (tester) async {
-    useTallSurface(tester);
-    await tester.pumpWidget(JobPricingApp(client: DemoApiClient()));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Rate card'));
-    await tester.pumpAndSettle();
-    expect(find.byType(RateCardScreen), findsOneWidget);
-
-    await tester.tap(find.text('Saved jobs'));
-    await tester.pumpAndSettle();
-    expect(find.byType(JobsScreen), findsOneWidget);
-  });
-
-  testWidgets('a half-filled form survives a trip to the rate card',
+  testWidgets('the four screens are reachable and there are only four',
       (tester) async {
-    useTallSurface(tester);
-    await tester.pumpWidget(JobPricingApp(client: DemoApiClient()));
+    tester.view.physicalSize = const Size(1200, 8000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(RoundwiseApp(client: DemoApiClient()));
+    await tester.pumpAndSettle();
+
+    final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
+    expect(bar.destinations.length, 4,
+        reason: 'four screens, each with one purpose, and no nav-drawer sprawl');
+
+    await tester.tap(find.text('Policy space'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PolicySpaceScreen), findsOneWidget);
+
+    await tester.tap(find.text('Rule book'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RuleBookScreen), findsOneWidget);
+
+    await tester.tap(find.text('Saved runs'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RunsScreen), findsOneWidget);
+
+    await tester.tap(find.text('Replay'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ReplayScreen), findsOneWidget);
+  });
+
+  testWidgets('half a pasted file survives a trip to another screen',
+      (tester) async {
+    tester.view.physicalSize = const Size(1200, 8000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(RoundwiseApp(client: DemoApiClient()));
     await tester.pumpAndSettle();
 
     await tester.enterText(
-        find.widgetWithText(TextField, 'Reference'), 'JOB-7');
-
-    await tester.tap(find.text('Rate card'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Price a job').last);
+        find.widgetWithText(TextField, 'The rows'), 'doc,line\nX-1,1');
     await tester.pumpAndSettle();
 
-    expect(find.text('JOB-7'), findsOneWidget);
+    await tester.tap(find.text('Saved runs'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Replay'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('doc,line\nX-1,1'), findsOneWidget,
+        reason: 'the four screens are kept alive side by side so switching '
+            'away from a half-pasted file does not throw it away');
   });
 
-  testWidgets('editing a rate updates the figure the pricing screen quotes',
-      (tester) async {
-    useTallSurface(tester);
-    await tester.pumpWidget(JobPricingApp(client: DemoApiClient()));
-    await tester.pumpAndSettle();
-    expect(find.text('₹300.00 per trip'), findsOneWidget);
-
-    await tester.tap(find.text('Rate card'));
-    await tester.pumpAndSettle();
-
-    final card = find.byKey(const ValueKey<String>('rate-delivery_local'));
-    await tester.tap(find.descendant(of: card, matching: find.text('Edit')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Rate in rupees per unit'),
-      '450.00',
-    );
-    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Price a job').last);
-    await tester.pumpAndSettle();
-    expect(find.text('₹450.00 per trip'), findsOneWidget);
-    expect(find.text('₹300.00 per trip'), findsNothing);
+  testWidgets('the demonstration build is the one the page ships', (tester) async {
+    // A guard on the switch itself: the published page is compiled with
+    // --dart-define=DEMO=true and a build that lost the flag would try to reach
+    // a Go service that is not there.
+    expect(isDemoBuild, isFalse,
+        reason: 'the test run has no DEMO define, so the switch must default '
+            'to the real client');
   });
 }

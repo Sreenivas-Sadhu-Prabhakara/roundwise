@@ -1,314 +1,227 @@
 import 'dart:convert';
 
-import 'package:roundwise_app/data/api_client.dart';
-import 'package:roundwise_app/data/http_api_client.dart';
-import 'package:roundwise_app/domain/date.dart';
-import 'package:roundwise_app/domain/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:roundwise_app/data/api_client.dart';
+import 'package:roundwise_app/data/http_api_client.dart';
+import 'package:roundwise_app/domain/models.dart';
 
-/// The HTTP client against the service's actual routes and bodies.
-///
-/// The service decodes with DisallowUnknownFields, so a body carrying a field
-/// it does not know is a 400 rather than an ignored key: what this client
-/// sends has to be exactly what backend/api/dto.go declares. These tests hold
-/// the two together without a database or a running binary.
+/// The HTTP client is the other half of the interface, and its job is to turn
+/// what the service says into the shapes the screens work in. These tests hand
+/// it the service's own envelopes rather than a real server, so a change to the
+/// wire shape shows up here rather than as a blank screen.
 void main() {
-  late http.Request seen;
-
-  http.Response ok(Object body) => http.Response(
-        jsonEncode(body),
-        200,
-        headers: <String, String>{'content-type': 'application/json'},
-      );
-
-  HttpApiClient clientReturning(
-    http.Response Function(http.Request request) handler,
-  ) =>
-      HttpApiClient(
-        baseUrl: 'http://127.0.0.1:8080',
-        client: MockClient((request) async {
-          seen = request;
-          return handler(request);
-        }),
-      );
-
-  /// One rate exactly as backend/api/dto.go renders it.
-  Map<String, dynamic> rateJson({String source = 'seed'}) => <String, dynamic>{
-        'code': 'labour_hour',
-        'label': 'Labour, per hour',
-        'unit': 'hour',
-        'ratePaise': 25000,
-        'rateDisplay': '250.00',
-        'minQtyMilli': 1000,
-        'stepQtyMilli': 500,
-        'maxQtyMilli': 12000,
-        'active': true,
-        'source': source,
-        'isDefault': source == 'seed',
-      };
-
-  test('the rate card is read from GET /api/rates', () async {
-    final client = clientReturning(
-      (_) => ok(<String, dynamic>{
-        'rates': <dynamic>[rateJson()],
-      }),
-    );
-    final rates = await client.listRates();
-
-    expect(seen.method, 'GET');
-    expect(seen.url.path, '/api/rates');
-    expect(seen.url.queryParameters, isEmpty);
-    expect(seen.headers['X-Profile-Id'], '1');
-    expect(rates.single.code, 'labour_hour');
-    expect(rates.single.ratePaise, 25000);
-    expect(rates.single.source, Source.seed,
-        reason: 'the wire carries provenance so the screen can show it');
-  });
-
-  test('retired rows are asked for by the query the service reads', () async {
-    final client =
-        clientReturning((_) => ok(<String, dynamic>{'rates': <dynamic>[]}));
-    await client.listRates(includeRetired: true);
-    expect(seen.url.queryParameters, <String, String>{'includeRetired': 'true'});
-  });
-
-  test('an edit is a PUT of exactly the fields the service declares', () async {
-    final client = clientReturning((_) => ok(rateJson(source: 'user')));
-    final saved = await client.updateRate(
-      'labour_hour',
-      const RateUpdate(
-        label: 'Labour, per hour',
-        unit: 'hour',
-        ratePaise: 30000,
-        minQtyMilli: 1000,
-        stepQtyMilli: 500,
-        maxQtyMilli: 12000,
-      ),
-    );
-
-    expect(seen.method, 'PUT');
-    expect(seen.url.path, '/api/rates/labour_hour');
-    expect(
-      jsonDecode(seen.body) as Map<String, dynamic>,
-      <String, dynamic>{
-        'label': 'Labour, per hour',
-        'unit': 'hour',
-        'ratePaise': 30000,
-        'minQtyMilli': 1000,
-        'stepQtyMilli': 500,
-        'maxQtyMilli': 12000,
-      },
-    );
-    expect(saved.source, Source.user);
-  });
-
-  test('retiring a rate is a PUT to the /active route', () async {
-    final client = clientReturning((_) => ok(rateJson(source: 'user')));
-    await client.setRateActive('labour_hour', active: false);
-    expect(seen.url.path, '/api/rates/labour_hour/active');
-    expect(jsonDecode(seen.body), <String, dynamic>{'active': false});
-  });
-
-  test('a setting edit is a PUT of just the value', () async {
-    final client = clientReturning((_) => ok(<String, dynamic>{
-          'key': 'minimum_job_charge_paise',
-          'label': 'Minimum charge for any job',
-          'unit': 'paise',
-          'valueInt': 60000,
-          'source': 'user',
-          'isDefault': false,
-        }));
-    final saved = await client.updateSetting('minimum_job_charge_paise', 60000);
-    expect(seen.url.path, '/api/settings/minimum_job_charge_paise');
-    expect(jsonDecode(seen.body), <String, dynamic>{'valueInt': 60000});
-    expect(saved.valueInt, 60000);
-    expect(saved.source, Source.user);
-  });
-
-  test('an estimate posts the job date and the lines, and reads the quote back',
+  test('it sends the profile on every request and reads the catalogue back',
       () async {
-    final client = clientReturning((_) => ok(<String, dynamic>{
-          'lines': <dynamic>[
-            <String, dynamic>{
-              'lineNo': 1,
-              'rateCode': 'labour_hour',
-              'label': 'Labour, per hour',
-              'description': '',
-              'unit': 'hour',
-              'quantityMilli': 2200,
-              'quantityDisplay': '2.200',
-              'billedQuantityMilli': 2500,
-              'billedDisplay': '2.500',
-              'unitRatePaise': 25000,
-              'unitRateDisplay': '250.00',
-              'amountPaise': 62500,
-              'amountDisplay': '625.00',
-              'minimumApplied': false,
-              'roundedUpToStep': true,
-              'clampedAtMaximum': false,
-              'notBillable': false,
-            },
-          ],
-          'subtotalPaise': 62500,
-          'subtotalDisplay': '625.00',
-          'minimumChargePaise': 50000,
-          'minimumChargeDisplay': '500.00',
-          'minimumApplied': false,
-          'totalPaise': 62500,
-          'totalDisplay': '625.00',
-          'billableLines': 1,
-          'validUntil': '2026-02-12',
-          'ok': true,
-          'note': '',
-        }));
-
-    final quote = await client.estimate(
-      jobDate: '2026-01-13',
-      lines: const <LineDraft>[
-        LineDraft(
-            rateCode: 'labour_hour', description: '', quantityMilli: 2200),
-      ],
-    );
-
-    expect(seen.method, 'POST');
-    expect(seen.url.path, '/api/quotes/estimate');
-    expect(jsonDecode(seen.body), <String, dynamic>{
-      'jobDate': '2026-01-13',
-      'lines': <dynamic>[
-        <String, dynamic>{
-          'rateCode': 'labour_hour',
-          'description': '',
-          'quantityMilli': 2200,
-        },
-      ],
-    });
-    expect(quote.ok, isTrue);
-    expect(quote.totalPaise, 62500);
-    expect(quote.lines.single.roundedUpToStep, isTrue);
-    expect(quote.validUntil.toString(), '2026-02-12');
-  });
-
-  test('a saved job is posted whole and read back with its lines', () async {
-    final client = clientReturning((_) => http.Response(
+    late http.Request seen;
+    final client = HttpApiClient(
+      client: MockClient((request) async {
+        seen = request;
+        return http.Response(
           jsonEncode(<String, dynamic>{
-            'id': 7,
-            'reference': 'JOB-7',
-            'title': 'A gate',
-            'customer': 'A customer',
-            'jobDate': '2026-01-06',
-            'validUntil': '2026-02-05',
-            'notes': '',
-            'subtotalPaise': 112500,
-            'subtotalDisplay': '1,125.00',
-            'minimumChargePaise': 50000,
-            'minimumChargeDisplay': '500.00',
-            'minimumApplied': false,
-            'totalPaise': 112500,
-            'totalDisplay': '1,125.00',
-            'source': 'user',
-            'lines': <dynamic>[
+            'values': <dynamic>[
               <String, dynamic>{
-                'lineNo': 1,
-                'rateCode': 'labour_hour',
-                'description': '',
-                'unit': 'hour',
-                'quantityMilli': 4500,
-                'quantityDisplay': '4.500',
-                'billedQuantityMilli': 4500,
-                'billedDisplay': '4.500',
-                'unitRatePaise': 25000,
-                'unitRateDisplay': '250.00',
-                'amountPaise': 112500,
-                'amountDisplay': '1,125.00',
-                'minimumApplied': false,
-                'roundedUpToStep': false,
-                'clampedAtMaximum': false,
+                'dimension': 'mode',
+                'code': 'half_up',
+                'label': 'Half up',
+                'ordinal': 1,
+                'definition': 'a tie goes away from zero',
+                'active': true,
+                'source': 'seed',
               },
             ],
           }),
-          201,
+          200,
           headers: <String, String>{'content-type': 'application/json'},
-        ));
+        );
+      }),
+    );
 
-    final job = await client.createJob(JobDraft(
-      reference: 'JOB-7',
-      title: 'A gate',
-      customer: 'A customer',
-      jobDate: JobDate.tryParse('2026-01-06')!,
-      notes: '',
-      lines: const <LineDraft>[
-        LineDraft(
-            rateCode: 'labour_hour', description: '', quantityMilli: 4500),
-      ],
-    ));
-
-    expect(seen.url.path, '/api/jobs');
-    expect((jsonDecode(seen.body) as Map<String, dynamic>).keys,
-        <String>['reference', 'title', 'customer', 'jobDate', 'notes', 'lines']);
-    expect(job.id, 7);
-    expect(job.totalPaise, 112500);
-    expect(job.lines.single.amountPaise, 112500);
-    expect(job.isSample, isFalse);
+    final values = await client.listCatalogue();
+    expect(seen.headers['X-Profile-Id'], '1');
+    expect(seen.url.path, '/api/catalogue');
+    expect(values, hasLength(1));
+    expect(values.first.code, 'half_up');
+    expect(values.first.isDefault, isTrue);
   });
 
-  test('a limit on the job list is sent as the query the service reads',
-      () async {
-    final client =
-        clientReturning((_) => ok(<String, dynamic>{'jobs': <dynamic>[]}));
-    await client.listJobs(limit: 20);
-    expect(seen.url.path, '/api/jobs');
-    expect(seen.url.queryParameters, <String, String>{'limit': '20'});
+  test('it asks for the retired rows when it is told to', () async {
+    late Uri seen;
+    final client = HttpApiClient(
+      client: MockClient((request) async {
+        seen = request.url;
+        return http.Response('{"rules":[]}', 200,
+            headers: <String, String>{'content-type': 'application/json'});
+      }),
+    );
+    await client.listRules(includeRetired: true);
+    expect(seen.queryParameters['includeRetired'], 'true');
   });
 
-  test('a refusal is reported against the fields the service named', () async {
-    final client = clientReturning((_) => http.Response(
-          jsonEncode(<String, dynamic>{
-            'errors': <String, String>{
-              'reference': 'reference must be between 1 and 40 characters',
-              'lines[0].quantityMilli': 'quantity must be greater than zero',
-            },
-          }),
-          400,
-          headers: <String, String>{'content-type': 'application/json'},
-        ));
+  test('it reads a whole report, verdict and all', () async {
+    final client = HttpApiClient(
+      client: MockClient((request) async => http.Response(
+            jsonEncode(<String, dynamic>{
+              'report': <String, dynamic>{
+                'filename': 'settlement.csv',
+                'rowCount': 7,
+                'documentCount': 2,
+                'observationCount': 18,
+                'tierCounts': <dynamic>[
+                  <String, dynamic>{'tier': 1, 'count': 0},
+                  <String, dynamic>{'tier': 2, 'count': 0},
+                  <String, dynamic>{'tier': 3, 'count': 2},
+                  <String, dynamic>{'tier': 4, 'count': 18},
+                ],
+                'findings': <dynamic>[
+                  <String, dynamic>{
+                    'findingNo': 1,
+                    'ruleCode': 'RW-RP-REFUTED',
+                    'row': 2,
+                    'doc': 'SETTLE-1',
+                    'line': 'line 1',
+                    'field': 'their_net',
+                    'excerpt': 'SETTLE-1,1,3,19.99,0.125,0.0825,52.47,4.33,56.80',
+                    'detail': 'no candidate with rounding quantum = 0.1 survives',
+                    'tier': 4,
+                    'ruleTitle': 'A catalogue value was ruled out',
+                    'explanation': 'why',
+                    'leavesOpen': 'what it does not settle',
+                  },
+                ],
+                'verdict': <String, dynamic>{
+                  'tuples': 1600,
+                  'behaviours': 520,
+                  'observedBehaviours': 132,
+                  'survivorCount': 8,
+                  'eliminated': 512,
+                  'named': true,
+                  'spaceComplete': true,
+                  'narrowed': false,
+                  'spaceSummary': '8 rounding modes, 5 rounding quanta',
+                  'survivors': <dynamic>[
+                    <String, dynamic>{'oneLine': 'half_up / 0.01 / per_line / — / —'},
+                  ],
+                  'dimensions': <dynamic>[
+                    <String, dynamic>{
+                      'dimension': 'mode',
+                      'values': <dynamic>['half_up', 'half_down'],
+                      'inertFor': <dynamic>[],
+                      'determined': false,
+                      'witness': <String, dynamic>{
+                        'rows': <dynamic>['doc,line', 'WITNESS,1'],
+                        'ask': "line 1's their_net",
+                        'aValue': 'half_up',
+                        'bValue': 'half_down',
+                        'aFigure': '0.01',
+                        'bFigure': '0.00',
+                      },
+                    },
+                  ],
+                  'bestFit': null,
+                },
+              },
+            }),
+            200,
+            headers: <String, String>{'content-type': 'application/json'},
+          )),
+    );
 
+    final report = await client.replay(filename: 'settlement.csv', source: 'x');
+    expect(report.observationCount, 18);
+    expect(report.verdict.behaviours, 520);
+    expect(report.verdict.survivors.first, 'half_up / 0.01 / per_line / — / —');
+    expect(report.findings.first.where, 'SETTLE-1 line 1 their_net');
+    expect(report.findings.first.rowDisplay, '2');
+    expect(report.verdict.dimensionVerdicts.first.witness, isNotNull);
+    expect(report.verdict.dimensionVerdicts.first.witness!.ask,
+        "line 1's their_net");
+    // Two settled findings, nothing open: the report is clean.
+    expect(report.clean, isFalse,
+        reason: 'the fixture carries two open findings');
+  });
+
+  test('a refusal comes back with the field the service named', () async {
+    final client = HttpApiClient(
+      client: MockClient((request) async => http.Response(
+            '{"errors":{"reference":"a reference is needed"}}',
+            400,
+            headers: <String, String>{'content-type': 'application/json'},
+          )),
+    );
     try {
-      await client.listRates();
-      fail('a 400 was not raised');
+      await client.createRun(const RunDraft(
+        reference: '',
+        title: 't',
+        filename: 'f.csv',
+        runDate: '2026-02-09',
+        source: 'x',
+      ));
+      fail('an empty reference was accepted');
     } on ApiException catch (e) {
       expect(e.statusCode, 400);
+      expect(e.forField('reference'), 'a reference is needed');
       expect(e.isUnreachable, isFalse);
-      expect(e.forField('reference'), isNotNull);
-      expect(e.forField('lines[0].quantityMilli'), isNotNull);
-      expect(e.forField('title'), isNull);
     }
   });
 
-  test('a failure with no envelope still says something', () async {
-    final client = clientReturning((_) => http.Response('', 500));
+  test('a service that is not there is reported as unreachable, not as a refusal',
+      () async {
+    final client = HttpApiClient(
+      client: MockClient((request) async {
+        throw http.ClientException('connection refused');
+      }),
+    );
     try {
-      await client.listRates();
-      fail('a 500 was not raised');
+      await client.listRules();
+      fail('a dead service was read from');
+    } on ApiException catch (e) {
+      expect(e.isUnreachable, isTrue,
+          reason: 'a refused request and a service that is not running mean '
+              'different things to the person looking at the screen');
+      expect(e.toString(), contains('connection refused'));
+    }
+  });
+
+  test('a failure with no envelope still produces a message', () async {
+    final client = HttpApiClient(
+      client: MockClient((request) async => http.Response('', 500,
+          headers: <String, String>{'content-type': 'application/json'})),
+    );
+    try {
+      await client.listSettings();
+      fail('a 500 was read as a success');
     } on ApiException catch (e) {
       expect(e.statusCode, 500);
       expect(e.toString(), isNotEmpty);
     }
   });
 
-  test('a service that is not running is reported as unreachable, not as a '
-      'refusal', () async {
+  test('it unwraps the envelope every single-row endpoint uses', () async {
     final client = HttpApiClient(
-      baseUrl: 'http://127.0.0.1:8080',
-      client: MockClient((_) async => throw http.ClientException('refused')),
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/active')) {
+          return http.Response(
+              '{"rule":{"code":"RW-RP-WITNESS","title":"t","tier":4,'
+              '"explanation":"e","leavesOpen":"o","active":false,"source":"user"}}',
+              200,
+              headers: <String, String>{'content-type': 'application/json'});
+        }
+        return http.Response(
+            '{"setting":{"key":"excerpt_chars","label":"l","unit":"characters",'
+            '"valueInt":40,"source":"user"}}',
+            200,
+            headers: <String, String>{'content-type': 'application/json'});
+      }),
     );
-    try {
-      await client.listRates();
-      fail('a transport failure was not raised');
-    } on ApiException catch (e) {
-      expect(e.isUnreachable, isTrue);
-      expect(e.toString(), contains('did not answer'));
-    }
+    final rule = await client.setRuleActive('RW-RP-WITNESS', active: false);
+    expect(rule.code, 'RW-RP-WITNESS');
+    expect(rule.active, isFalse);
+    expect(rule.source, Source.user);
+
+    final setting = await client.updateSetting('excerpt_chars', 40);
+    expect(setting.valueInt, 40);
+    expect(setting.isDefault, isFalse);
   });
 }

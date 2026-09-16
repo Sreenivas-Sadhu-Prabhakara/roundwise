@@ -1,258 +1,228 @@
+import 'package:flutter_test/flutter_test.dart';
 import 'package:roundwise_app/data/api_client.dart';
 import 'package:roundwise_app/data/demo_api_client.dart';
-import 'package:roundwise_app/domain/date.dart';
+import 'package:roundwise_app/data/demo_seed.dart';
+import 'package:roundwise_app/domain/codes.dart';
 import 'package:roundwise_app/domain/models.dart';
-import 'package:flutter_test/flutter_test.dart';
 
-/// The demo adapter stands in for the Go service in the browser build, so it
-/// has to keep the service's rules — above all the provenance rule, because a
-/// demo that shows a shipped placeholder as though it were the shop's own
-/// figure is the false claim the whole provenance mechanism exists to prevent.
+/// The in-browser implementation is the product with no service behind it, so
+/// the things the product refuses it has to refuse too. A demonstration that
+/// accepted what the real thing rejects would be a false claim about what the
+/// app does.
 void main() {
-  test('the rate card comes back ordered by code, retired rows excluded',
-      () async {
+  test('it ships the whole catalogue in use', () async {
     final client = DemoApiClient();
-    final rates = await client.listRates();
-    final codes = rates.map((r) => r.code).toList();
-    expect(codes, List<String>.from(codes)..sort());
+    final values = await client.listCatalogue(includeRetired: true);
+    expect(values.length, 24);
+    expect(values.every((v) => v.active), isTrue);
+    expect(values.every((v) => v.isDefault), isTrue);
 
-    await client.setRateActive('job_setup', active: false);
-    expect(
-      (await client.listRates()).map((r) => r.code),
-      isNot(contains('job_setup')),
-    );
-    expect(
-      (await client.listRates(includeRetired: true)).map((r) => r.code),
-      contains('job_setup'),
-    );
+    final catalogue = Catalogue(values);
+    expect(catalogue.tupleCount, 1600);
+    expect(catalogue.behaviourCount, 520,
+        reason: 'the demonstration must describe the same space the product '
+            'does, or its verdicts mean something else');
   });
 
-  test('every seeded rate starts as a shipped default', () async {
-    final rates = await DemoApiClient().listRates();
-    expect(rates, isNotEmpty);
-    for (final rate in rates) {
-      expect(rate.source, Source.seed);
-      expect(rate.isDefault, isTrue);
+  test('it ships every rule the replay can produce', () async {
+    final rules = await DemoApiClient().listRules(includeRetired: true);
+    final codes = rules.map((r) => r.code).toSet();
+    for (final code in allRuleCodes) {
+      expect(codes, contains(code),
+          reason: 'the demonstration can produce $code and has no rule for it');
+    }
+    expect(codes.length, allRuleCodes.length);
+    for (final r in rules) {
+      expect(r.leavesOpen, isNotEmpty,
+          reason: '${r.code} does not say what it leaves open');
+      expect(r.tier.known, isTrue, reason: '${r.code} is off the scale');
     }
   });
 
-  test('an edit flips one rate to the shopkeeper\'s own and leaves the rest',
+  test('the three samples are the three shapes this app has to report', () async {
+    final client = DemoApiClient();
+    final runs = await client.listRuns();
+    expect(runs.length, demoRuns.length);
+    expect(runs.every((r) => r.isSample), isTrue,
+        reason: 'a made-up run that does not carry the marker is a made-up run '
+            'shown as somebody’s own');
+
+    final byReference = <String, Run>{for (final r in runs) r.reference: r};
+    final narrowing = await client.getRun(byReference['DEMO-0001']!.id);
+    final narrowingReport =
+        await client.replay(filename: 'x.csv', source: narrowing.sourceText);
+    expect(narrowingReport.verdict.named, isTrue);
+    expect(narrowingReport.verdict.survivorCount, greaterThan(0));
+
+    final thin = await client.getRun(byReference['DEMO-0002']!.id);
+    final thinReport =
+        await client.replay(filename: 'x.csv', source: thin.sourceText);
+    expect(thinReport.verdict.named, isFalse,
+        reason: 'the thin sample is there to show a report refusing to name a '
+            'policy');
+
+    final outside = await client.getRun(byReference['DEMO-0003']!.id);
+    final outsideReport =
+        await client.replay(filename: 'x.csv', source: outside.sourceText);
+    expect(outsideReport.verdict.bestFit, isNotNull);
+    expect(outsideReport.verdict.bestFit!.stepOutsideCatalogue, isTrue);
+    expect(outsideReport.verdict.bestFit!.stepGcd, '0.05');
+  });
+
+  test('a saved run keeps the findings it was produced with', () async {
+    final client = DemoApiClient();
+    final runs = await client.listRuns();
+    final opened = await client.getRun(runs.first.id);
+    expect(opened.findings, isNotEmpty);
+    expect(opened.findingCount, opened.findings.length);
+    expect(opened.sourceText, isNotEmpty);
+  });
+
+  test('retiring a catalogue value narrows the next run and says so', () async {
+    final client = DemoApiClient();
+    final before = await client.replay(
+        filename: 'settlement.csv', source: _settlementFile);
+    expect(before.verdict.narrowed, isFalse);
+    expect(before.verdict.behaviours, 520);
+
+    final retired =
+        await client.setCatalogueActive(dimStage, 'at_total', active: false);
+    expect(retired.active, isFalse);
+    expect(retired.isDefault, isFalse,
+        reason: 'retiring a value is somebody’s decision and the row has '
+            'to say so');
+
+    final after = await client.replay(
+        filename: 'settlement.csv', source: _settlementFile);
+    expect(after.verdict.narrowed, isTrue);
+    expect(after.verdict.behaviours, lessThan(520));
+    expect(after.findings.map((f) => f.ruleCode), contains(ruleSpaceNarrowed));
+  });
+
+  test('a retired rule stops its findings on the very next run', () async {
+    final client = DemoApiClient();
+    final before = await client.replay(
+        filename: 'settlement.csv', source: _settlementFile);
+    expect(before.findings.map((f) => f.ruleCode), contains(ruleRefuted));
+
+    await client.setRuleActive(ruleRefuted, active: false);
+
+    final after = await client.replay(
+        filename: 'settlement.csv', source: _settlementFile);
+    expect(after.findings.map((f) => f.ruleCode), isNot(contains(ruleRefuted)));
+    expect(after.findings.length, lessThan(before.findings.length));
+  });
+
+  test('a write flips provenance and the reference seed never takes it back',
       () async {
     final client = DemoApiClient();
-    final before = await client.listRates();
-    final target = before.firstWhere((r) => r.code == 'labour_hour');
-
-    final saved = await client.updateRate(
-      target.code,
-      RateUpdate(
-        label: target.label,
-        unit: target.unit,
-        ratePaise: 30000,
-        minQtyMilli: target.minQtyMilli,
-        stepQtyMilli: target.stepQtyMilli,
-        maxQtyMilli: target.maxQtyMilli,
+    final updated = await client.updateRule(
+      ruleUndetermined,
+      const RuleUpdate(
+        title: 'my wording',
+        tier: Tier.open,
+        explanation: 'mine',
+        leavesOpen: 'what is still open',
       ),
     );
-    expect(saved.ratePaise, 30000);
-    expect(saved.source, Source.user);
-    expect(saved.isDefault, isFalse);
+    expect(updated.title, 'my wording');
+    expect(updated.source, Source.user);
+    expect(updated.isDefault, isFalse);
 
-    final after = await client.listRates();
-    for (final rate in after) {
-      if (rate.code == 'labour_hour') {
-        expect(rate.source, Source.user);
-      } else {
-        expect(rate.source, Source.seed,
-            reason: 'editing one rate must not touch the provenance of '
-                'another');
-      }
-    }
+    final again = await client.listRules(includeRetired: true);
+    final read = again.firstWhere((r) => r.code == ruleUndetermined);
+    expect(read.title, 'my wording');
+    expect(read.source, Source.user);
   });
 
-  test('a setting edit flips only that setting', () async {
-    final client = DemoApiClient();
-    final saved = await client.updateSetting(settingMinimumJobChargePaise, 0);
-    expect(saved.valueInt, 0);
-    expect(saved.source, Source.user);
-
-    final validity = (await client.listSettings())
-        .firstWhere((s) => s.key == settingQuoteValidityDays);
-    expect(validity.source, Source.seed);
-  });
-
-  test('provenance never goes back to a shipped default', () async {
-    final client = DemoApiClient();
-    final rate = (await client.listRates()).first;
-    final update = RateUpdate(
-      label: rate.label,
-      unit: rate.unit,
-      ratePaise: rate.ratePaise,
-      minQtyMilli: rate.minQtyMilli,
-      stepQtyMilli: rate.stepQtyMilli,
-      maxQtyMilli: rate.maxQtyMilli,
-    );
-    // Writing the shipped value back is still a write. There is no path that
-    // sets a row back to 'seed'.
-    final first = await client.updateRate(rate.code, update);
-    expect(first.source, Source.user);
-    final second = await client.updateRate(rate.code, update);
-    expect(second.source, Source.user);
-    final retired = await client.setRateActive(rate.code, active: false);
-    expect(retired.source, Source.user);
-  });
-
-  test('a rejected edit is reported against the field that was wrong',
+  test('it refuses a rule edit that says nothing about what is left open',
       () async {
     final client = DemoApiClient();
-    try {
-      await client.updateRate(
-        'labour_hour',
-        const RateUpdate(
-          label: '',
-          unit: 'hour',
-          ratePaise: -1,
-          minQtyMilli: 1000,
-          stepQtyMilli: 0,
-          maxQtyMilli: 12000,
+    await expectLater(
+      client.updateRule(
+        ruleUndetermined,
+        const RuleUpdate(
+          title: 't',
+          tier: Tier.open,
+          explanation: 'e',
+          leavesOpen: '',
         ),
-      );
-      fail('an invalid edit was accepted');
-    } on ApiException catch (e) {
-      expect(e.statusCode, 400);
-      expect(e.forField('label'), isNotNull);
-      expect(e.forField('ratePaise'), isNotNull);
-      expect(e.forField('stepQtyMilli'), isNotNull);
-    }
-
-    // The refused edit changed nothing, including provenance.
-    final rate =
-        (await client.listRates()).firstWhere((r) => r.code == 'labour_hour');
-    expect(rate.source, Source.seed);
-    expect(rate.ratePaise, 25000);
-  });
-
-  test('the sample jobs are the ones db/seed/demo.sql inserts', () async {
-    final jobs = await DemoApiClient().listJobs();
-    expect(jobs.map((j) => j.reference),
-        containsAll(<String>['DEMO-0001', 'DEMO-0002', 'DEMO-0003']));
-    for (final job in jobs) {
-      expect(job.isSample, isTrue,
-          reason: 'a sample row that does not announce itself is a false '
-              'claim');
-    }
-    // Newest first, as the service orders them.
-    expect(jobs.first.reference, 'DEMO-0003');
-    // Lines belong to getJob.
-    expect(jobs.first.lines, isEmpty);
-    expect((await DemoApiClient().getJob(3)).lines, isNotEmpty);
-  });
-
-  test('a demo build with no sample data shows none', () async {
-    final client = DemoApiClient(withSampleJobs: false);
-    expect(await client.listJobs(), isEmpty);
-  });
-
-  test('an estimate prices against the seeded rate card', () async {
-    final quote = await DemoApiClient().estimate(
-      jobDate: '2026-01-06',
-      lines: const <LineDraft>[
-        LineDraft(
-            rateCode: 'material_sheet', description: '', quantityMilli: 3000),
-        LineDraft(
-            rateCode: 'labour_hour', description: '', quantityMilli: 4500),
-        LineDraft(
-            rateCode: 'edge_finish_ft', description: '', quantityMilli: 18000),
-      ],
-    );
-    expect(quote.ok, isTrue);
-    expect(quote.totalPaise, 544500);
-    expect(quote.validUntil.toString(), '2026-02-05');
-  });
-
-  test('an estimate with nothing billable gets the neutral note, not a price',
-      () async {
-    final quote = await DemoApiClient().estimate(
-      jobDate: '2026-01-06',
-      lines: const <LineDraft>[
-        LineDraft(rateCode: 'labour_hour', description: '', quantityMilli: 0),
-      ],
-    );
-    expect(quote.ok, isFalse);
-    expect(quote.totalPaise, 0);
-    expect(quote.note, isNotEmpty);
-  });
-
-  test('a saved job keeps the price it was quoted at', () async {
-    final client = DemoApiClient();
-    final saved = await client.createJob(JobDraft(
-      reference: 'JOB-1',
-      title: 'A gate',
-      customer: 'A customer',
-      jobDate: JobDate.tryParse('2026-01-06')!,
-      notes: '',
-      lines: const <LineDraft>[
-        LineDraft(
-            rateCode: 'labour_hour', description: '', quantityMilli: 4500),
-      ],
-    ));
-    expect(saved.totalPaise, 112500);
-
-    // Edit the rate afterwards: the saved job must not move.
-    await client.updateRate(
-      'labour_hour',
-      const RateUpdate(
-        label: 'Labour, per hour',
-        unit: 'hour',
-        ratePaise: 99900,
-        minQtyMilli: 1000,
-        stepQtyMilli: 500,
-        maxQtyMilli: 12000,
       ),
+      throwsA(isA<ApiException>()),
     );
-    final reread = await client.getJob(saved.id);
-    expect(reread.totalPaise, 112500);
-    expect(reread.lines.single.unitRatePaise, 25000);
   });
 
-  test('a duplicate reference is refused against the reference field',
-      () async {
+  test('it refuses a setting outside the range the app can honour', () async {
     final client = DemoApiClient();
-    final draft = JobDraft(
-      reference: 'DEMO-0001',
-      title: 'A clash',
-      customer: '',
-      jobDate: JobDate.tryParse('2026-01-06')!,
-      notes: '',
-      lines: const <LineDraft>[
-        LineDraft(
-            rateCode: 'labour_hour', description: '', quantityMilli: 1000),
-      ],
+    await expectLater(
+      client.updateSetting(settingMaxBytes, maxSourceChars + 1),
+      throwsA(isA<ApiException>()),
     );
-    try {
-      await client.createJob(draft);
-      fail('a duplicate reference was accepted');
-    } on ApiException catch (e) {
-      expect(e.forField('reference'), isNotNull);
-    }
+    await expectLater(
+      client.updateSetting(settingMinObservations, 0),
+      throwsA(isA<ApiException>()),
+    );
+    final ok = await client.updateSetting(settingMinObservations, 12);
+    expect(ok.valueInt, 12);
+    expect(ok.source, Source.user);
   });
 
-  test('a job naming a rate the shop does not have is refused', () async {
+  test('a real run cannot wear the sample badge', () async {
     final client = DemoApiClient();
-    try {
-      await client.createJob(JobDraft(
-        reference: 'JOB-2',
-        title: 'A job',
-        customer: '',
-        jobDate: JobDate.tryParse('2026-01-06')!,
-        notes: '',
-        lines: const <LineDraft>[
-          LineDraft(
-              rateCode: 'no_such_rate', description: '', quantityMilli: 1000),
-        ],
-      ));
-      fail('a job on an unknown rate was accepted');
-    } on ApiException catch (e) {
-      expect(e.forField('lines[0].rateCode'), isNotNull);
-    }
+    await expectLater(
+      client.createRun(RunDraft(
+        reference: '${sampleReferencePrefix}9999',
+        title: 'mine',
+        filename: 'f.csv',
+        runDate: '2026-02-09',
+        source: _settlementFile,
+      )),
+      throwsA(isA<ApiException>()),
+    );
+  });
+
+  test('a kept run comes back with what it was produced with', () async {
+    final client = DemoApiClient();
+    final saved = await client.createRun(RunDraft(
+      reference: 'JAN-SETTLEMENT',
+      title: 'January settlement',
+      filename: 'settlement.csv',
+      runDate: '2026-02-09',
+      source: _settlementFile,
+    ));
+    expect(saved.isSample, isFalse);
+    expect(saved.findings, isNotEmpty);
+
+    final read = await client.getRun(saved.id);
+    expect(read.reference, 'JAN-SETTLEMENT');
+    expect(read.sourceText, _settlementFile);
+
+    // The same reference twice is refused.
+    await expectLater(
+      client.createRun(RunDraft(
+        reference: 'JAN-SETTLEMENT',
+        title: 'again',
+        filename: 'settlement.csv',
+        runDate: '2026-02-09',
+        source: _settlementFile,
+      )),
+      throwsA(isA<ApiException>()),
+    );
+  });
+
+  test('a file with nothing in it is refused rather than replayed', () async {
+    await expectLater(
+      DemoApiClient().replay(filename: 'x.csv', source: ''),
+      throwsA(isA<ApiException>()),
+    );
   });
 }
+
+const String _settlementFile =
+    'doc,line,qty,unit_price,discount,tax,their_net,their_tax,their_gross\n'
+    'SETTLE-1,1,3,19.99,0.125,0.0825,52.47,4.33,56.80\n'
+    'SETTLE-1,2,7,4.255,0.05,0.0825,28.30,2.33,30.63\n'
+    'SETTLE-1,total,,,,,80.77,6.66,87.43\n'
+    'SETTLE-2,1,2,12.345,0.05,0.19,23.46,4.46,27.92\n'
+    'SETTLE-2,2,5,0.335,0.125,0.19,1.47,0.28,1.75\n'
+    'SETTLE-2,total,,,,,24.93,4.74,29.67\n';

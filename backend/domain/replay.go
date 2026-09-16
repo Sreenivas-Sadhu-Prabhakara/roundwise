@@ -459,7 +459,7 @@ func dimensionVerdicts(v *Verdict, catalogue Catalogue, settings ReplaySettings,
 			})
 			if w != nil {
 				findings = append(findings, rawFinding{
-					Code: RuleWitness, Row: 0, Field: dim, Excerpt: w.Rows[len(w.Rows)-1],
+					Code: RuleWitness, Row: 0, Field: dim, Excerpt: w.LineRows(),
 					Detail: fmt.Sprintf("one document would settle the %s. Ask the counterparty what they make of %s: with %s it is %s, and with %s it is %s",
 						DimensionLabel(dim), w.Ask, w.AValueName, w.AFigure.String(), w.BValueName, w.BFigure.String()),
 				})
