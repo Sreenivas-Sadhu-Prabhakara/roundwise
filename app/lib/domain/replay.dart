@@ -16,6 +16,7 @@ import 'compute.dart';
 import 'decimal.dart';
 import 'models.dart';
 import 'parse.dart';
+import 'policy.dart';
 import 'witness.dart';
 
 /// One observation with the document it came from, flattened into the single
@@ -184,6 +185,7 @@ _Judged _judge(ParsedCase c, Catalogue catalogue, ReplaySettings settings) {
     int eliminated = 0,
     int observedBehaviours = 0,
     List<DimensionVerdict> dims = const <DimensionVerdict>[],
+    int marginalCombinations = 0,
     bool named = false,
     BestFit? bestFit,
   }) =>
@@ -200,6 +202,7 @@ _Judged _judge(ParsedCase c, Catalogue catalogue, ReplaySettings settings) {
         spaceSummary: catalogue.spaceSummary,
         inert: inertSummaries,
         dimensionVerdicts: dims,
+        marginalCombinations: marginalCombinations,
         named: named,
         minObservations: settings.minObservations,
         observations: c.observationCount,
@@ -330,6 +333,18 @@ _Judged _judge(ParsedCase c, Catalogue catalogue, ReplaySettings settings) {
   }
 
   final dims = _dimensionVerdicts(survivors, catalogue, settings, named, findings);
+  final combinations = _marginalCombinations(dims);
+  if (combinations > survivors.length) {
+    findings.add(RawFinding(
+      code: ruleListsDoNotCombine,
+      detail: 'the lists above are one per dimension and they do not combine: '
+          'the values still standing imply $combinations policies, and '
+          '${combinations - survivors.length} of those $combinations were '
+          'refuted by a figure in this file. '
+          '${_plural(survivors.length, 'candidate', 'candidates')} survived, '
+          'and it is those, not the columns, that reproduce your figures',
+    ));
+  }
   if (named) {
     findings.addAll(_refutations(policies, traces, obs, catalogue, survivors));
   }
@@ -341,11 +356,39 @@ _Judged _judge(ParsedCase c, Catalogue catalogue, ReplaySettings settings) {
       eliminated: eliminated,
       observedBehaviours: signatures.length,
       dims: dims,
+      marginalCombinations: combinations,
       named: named,
     ),
     findings,
   );
 }
+
+/// How many policies the per-dimension lists imply.
+///
+/// It is the cross product of the values left standing in each dimension, taken
+/// stage by stage so that the dimensions a stage cannot see are collapsed
+/// exactly as the enumeration collapses them -- which is what makes the number
+/// comparable with the number of survivors.
+int _marginalCombinations(List<DimensionVerdict> dims) {
+  final values = <String, List<String>>{};
+  for (final dv in dims) {
+    values[dv.dimension] = dv.values;
+  }
+  final modes = values[dimMode]?.length ?? 0;
+  final quanta = values[dimQuantum]?.length ?? 0;
+  final stages = values[dimStage] ?? const <String>[];
+  if (modes == 0 || quanta == 0 || stages.isEmpty) return 0;
+  var total = 0;
+  for (final stage in stages) {
+    var n = modes * quanta;
+    if (orderIsLive(stage)) n *= _atLeastOne(values[dimOrder]?.length ?? 0);
+    if (allocIsLive(stage)) n *= _atLeastOne(values[dimAlloc]?.length ?? 0);
+    total += n;
+  }
+  return total;
+}
+
+int _atLeastOne(int n) => n < 1 ? 1 : n;
 
 List<DimensionVerdict> _dimensionVerdicts(
   List<Policy> survivors,
@@ -406,7 +449,8 @@ List<DimensionVerdict> _dimensionVerdicts(
             'having chosen it',
       ));
     } else if (seen.length > 1) {
-      final search = findWitness(survivors, dim, settings.witnessBudget);
+      final search =
+          findWitness(survivors, dim, catalogue.displayValues(dim), settings.witnessBudget);
       witness = search.witness;
       probes = search.probes;
       searched = true;
@@ -426,19 +470,22 @@ List<DimensionVerdict> _dimensionVerdicts(
           excerpt: witness.rows.length < 3
               ? witness.rows.join(' ; ')
               : witness.rows.sublist(1, witness.rows.length - 1).join(' ; '),
-          detail: 'one document would settle the ${dimensionLabel(dim)}. Ask the '
-              'counterparty what they make of ${witness.ask}: with '
-              '${witness.aValue} it is ${witness.aFigure}, and with '
-              '${witness.bValue} it is ${witness.bFigure}',
+          detail: 'one document would ${witness.verb} the ${dimensionLabel(dim)}. '
+              'Ask the counterparty what they make of ${witness.ask}: '
+              '${witness.answerTextWithin(witnessAnswerChars)}. Any other figure refutes '
+              'every one of the '
+              '${survivors.length} candidates still standing, and those '
+              '${survivors.length} are what this answer key was built from',
         ));
       } else {
         findings.add(RawFinding(
           code: ruleNoWitnessFound,
           field: dim,
-          detail: 'none of the $probes probe documents this app tries tells '
-              'those ${dimensionLabel(dim)} values apart. That is not a proof '
-              'that no such document exists, only that this search did not find '
-              'one',
+          detail: 'none of the $probes probe documents this app tries narrows '
+              'those ${dimensionLabel(dim)} values: on each of them an answer '
+              'the counterparty could give is consistent with every value still '
+              'standing. That is not a proof that no such document exists, only '
+              'that this search did not find one',
         ));
       }
     }

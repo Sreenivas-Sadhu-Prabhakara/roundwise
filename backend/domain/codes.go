@@ -37,6 +37,7 @@ const (
 	RuleRefuted             = "RW-RP-REFUTED"
 	RuleDetermined          = "RW-RP-DETERMINED"
 	RuleUndetermined        = "RW-RP-UNDETERMINED"
+	RuleListsDoNotCombine   = "RW-RP-LISTS-DO-NOT-COMBINE"
 	RuleWitness             = "RW-RP-WITNESS"
 	RuleNoWitnessFound      = "RW-RP-NO-WITNESS-FOUND"
 	RuleThinEvidence        = "RW-RP-THIN-EVIDENCE"
@@ -79,6 +80,7 @@ var AllRuleCodes = []string{
 	RuleRefuted,
 	RuleDetermined,
 	RuleUndetermined,
+	RuleListsDoNotCombine,
 	RuleWitness,
 	RuleNoWitnessFound,
 	RuleThinEvidence,

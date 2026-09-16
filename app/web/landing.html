@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>roundwise — work out how somebody else rounded, from their own figures</title>
-<meta name="description" content="Feed it your source rows and a counterparty's totals. It replays them under every candidate rounding and allocation policy in exact integers, names the row that refuted each one that failed, proves which parts of a policy your data can never settle, and prints one document that would settle the rest.">
+<meta name="description" content="Feed it your source rows and a counterparty's totals. It replays them under every candidate rounding and allocation policy in exact integers, names the row that refuted each one that failed, proves which parts of a policy your data can never settle, and prints one document whose answer would narrow, or settle, the rest.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="roundwise — work out how somebody else rounded, from their own figures">
 <meta property="og:description" content="Replay a counterparty's settlement figures under every candidate rounding policy. Offline, no accounts, no inference beyond replay.">
@@ -95,8 +95,9 @@
         <li>Proves, before it enumerates anything, which parts of a policy a
         file could never speak to — and says so as a proof rather than as a
         gap.</li>
-        <li>Prints one document that would settle what is left, so a question to
-        the counterparty replaces a guess.</li>
+        <li>Prints one document whose answer would narrow — or settle — what is
+        left, with the answer key replayed under every candidate still standing,
+        so a question to the counterparty replaces a guess.</li>
         <li>When nothing matches, names the nearest candidate and the shape of
         what it got wrong, instead of an empty list.</li>
       </ul>
@@ -135,10 +136,23 @@ SAMPLE-4418,total,,,,,24.93,4.74,29.67</pre>
     <tr><td>rounding mode</td><td>half_up, half_down, half_even, half_odd</td><td>four left</td></tr>
     <tr><td>residual allocation</td><td>&#8212;</td><td>cannot matter: every survivor rounds every line</td></tr>
   </table>
-  <p>And the one row that would halve the rounding mode, which you can send
+  <p>Those five rows are one per dimension, and they are not a menu to combine:
+  here the eight policies they imply are exactly the eight that survived, and
+  where that is not true the report prints how many of the implied combinations
+  the figures refuted.</p>
+  <p>And the document that would settle the rounding mode, which you can send
   straight back to them:</p>
 <pre>doc,line,qty,unit_price,discount,tax,their_net,their_tax,their_gross
-WITNESS,1,1,0.005,0,0,,,</pre>
+WITNESS,1,1,0.005,0,0,,,
+WITNESS,2,1,0.015,0,0,,,
+WITNESS,3,1,0.005,0,0,,,
+WITNESS,total,,,,,,,</pre>
+  <p>Ask them what they make of the total row's their_net. Every one of the
+  eight survivors was replayed over it: 0.01 means half_down, 0.02 means
+  half_even, 0.03 means half_odd, 0.04 means half_up, and any other figure
+  refutes all eight. Where no question can do that, the report says the document
+  would narrow the dimension and prints what each answer would leave, rather
+  than calling it settled.</p>
   <p>Every formula behind that, the eight rounding rules in full, and the proof
   of which dimensions cannot matter, are written out on the companion page:
   <a href="__EXPLAINER_URL__">how roundwise works out a policy</a>.</p>
@@ -187,6 +201,7 @@ WITNESS,1,1,0.005,0,0,,,</pre>
     <li>It replays your rows under a finite catalogue of policies, and a counterparty doing something outside that catalogue — a minimum charge, a tier, a proration, a per-jurisdiction tax rounding, a currency conversion, a coarser step — cannot be matched by it</li>
     <li>On a real settlement file that is the ordinary outcome rather than the exception, so the nearest candidate and the shape of its error are what you will usually get</li>
     <li>What survives is almost never one policy: it is a set, and picking a member of that set breaks the first time a figure lands on a boundary where the members differ</li>
+    <li>What the report prints per dimension is a marginal and not a menu: the values left in one dimension do not combine freely with the values left in another, and the line that says how many of the implied combinations your figures refuted is the one to read before picking any of them</li>
     <li>Two rounding modes that differ only on an exact tie will not separate on figures that never land on one, and a file of any size can leave several of them standing together</li>
     <li>The rounding mode and the step are the easy half and a spreadsheet full of ROUND columns will pin them down too; what it cannot do is the stage and the residual allocation, because each answer to those is a different model</li>
     <li>It says nothing about what any accounting system will do with a file, because it replays arithmetic and cannot see their software</li>

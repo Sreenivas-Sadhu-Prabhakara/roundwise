@@ -3,111 +3,225 @@ library;
 
 import 'compute.dart';
 import 'decimal.dart';
-import 'models.dart' show Witness, headerLine, totalLineLabel;
+import 'models.dart' show Witness, WitnessAnswer, headerLine, totalLineLabel;
 import 'policy.dart';
 
 /// The result of one search: the document it found, and how many it tried.
 typedef WitnessSearch = ({Witness? witness, int probes, Document? doc});
 
-/// Looks for a document that tells two of the surviving values of one dimension
-/// apart.
+/// Looks for a document whose answer would narrow, or settle, one dimension
+/// across the whole surviving set.
 ///
 /// What it does NOT do is search forever. It tries a fixed, ordered catalogue of
 /// probe documents -- built to land exactly on the midpoints and to leave
 /// residuals, which is where candidates differ if they differ anywhere -- and
-/// stops at the first one that separates the pair or when the budget runs out.
-/// If it finds nothing it says "this search did not find one", not "none
-/// exists": those are different claims and only the first is true.
-WitnessSearch findWitness(List<Policy> survivors, String dim, int budget) {
-  final pair = _pickPair(survivors, dim);
-  if (pair == null) return (witness: null, probes: 0, doc: null);
-  var remaining = budget <= 0 ? 20000 : budget;
+/// stops at the first one that settles the dimension, or at the best one it
+/// found when the catalogue or the budget runs out. If it finds nothing it says
+/// "this search did not find one", not "none exists": those are different claims
+/// and only the first is true.
+///
+/// The search is over the survivors, all of them. An earlier version picked the
+/// two candidates that differed only in this dimension and reported the figures
+/// THEY disagree about, which is a true statement about two candidates and a
+/// false one about the dimension.
+///
+/// Ported from backend/domain/witness.go, and the parity golden holds the two
+/// together.
+WitnessSearch findWitness(
+    List<Policy> survivors, String dim, List<String> order, int budget) {
+  final live = <String>{};
+  for (final p in survivors) {
+    final v = p.value(dim);
+    if (v != inert) live.add(v);
+  }
+  if (live.length < 2) return (witness: null, probes: 0, doc: null);
+  final remaining = budget <= 0 ? 20000 : budget;
 
+  final rank = <String, int>{};
+  for (var i = 0; i < order.length; i++) {
+    rank[order[i]] = i;
+  }
+  final ordered = _repsFirst(survivors, dim);
   final probes = probeDocuments();
+  final exacts = probeExactDocuments();
+
+  Witness? best;
+  Document? bestDoc;
+  var bestBranch = 0;
   var tried = 0;
-  for (final doc in probes) {
+  for (var pi = 0; pi < probes.length; pi++) {
     if (tried >= remaining) break;
     tried++;
-    final fa = replay(pair.a, doc);
-    final fb = replay(pair.b, doc);
-    if (fa.overflowed || fb.overflowed) continue;
-    final diff = firstDifference(doc, fa, fb);
-    if (diff != null) {
-      return (
-        witness: Witness(
-          rows: probeRows(doc),
-          ask: diff.where,
-          aValue: pair.a.value(dim),
-          bValue: pair.b.value(dim),
-          aFigure: micros(diff.a),
-          bFigure: micros(diff.b),
-          aPolicy: pair.a.oneLine,
-          bPolicy: pair.b.oneLine,
-        ),
-        probes: tried,
-        doc: doc,
-      );
-    }
+    final w = _answerKey(probes[pi], exacts[pi], ordered, dim, rank, bestBranch);
+    if (w == null) continue;
+    best = w;
+    bestDoc = probes[pi];
+    bestBranch = _branchWidth(w);
+    if (w.settles) return (witness: best, probes: tried, doc: bestDoc);
   }
-  return (witness: null, probes: tried, doc: null);
+  return (witness: best, probes: tried, doc: bestDoc);
 }
 
-/// Chooses which two survivors to separate: two that take different values on
-/// the dimension and agree on as much else as possible, so that the witness is
-/// about that dimension and not about four things at once.
-({Policy a, Policy b})? _pickPair(List<Policy> survivors, String dim) {
-  Policy? bestA;
-  Policy? bestB;
-  var bestDistance = -1;
-  for (var i = 0; i < survivors.length; i++) {
-    for (var j = i + 1; j < survivors.length; j++) {
-      final a = survivors[i];
-      final b = survivors[j];
-      if (a.value(dim) == b.value(dim) ||
-          a.value(dim) == inert ||
-          b.value(dim) == inert) {
-        continue;
-      }
-      var d = 0;
-      for (final other in dimensions) {
-        if (other != dim && a.value(other) != b.value(other)) d++;
-      }
-      if (bestDistance < 0 || d < bestDistance) {
-        bestA = a;
-        bestB = b;
-        bestDistance = d;
-        if (d == 0) return (a: a, b: b);
-      }
+/// Puts one candidate per value of the dimension at the front of the list.
+///
+/// It changes no answer -- an answer key is a grouping and does not depend on
+/// the order the candidates are read in -- and it changes the cost: the
+/// candidates that spread the values out are the ones that let a hopeless probe
+/// be dropped after a handful of replays instead of after all of them.
+List<Policy> _repsFirst(List<Policy> survivors, String dim) {
+  final seen = <String>{};
+  final first = <Policy>[];
+  final rest = <Policy>[];
+  for (final p in survivors) {
+    if (seen.add(p.value(dim))) {
+      first.add(p);
+    } else {
+      rest.add(p);
     }
   }
-  if (bestDistance < 0) return null;
-  return (a: bestA!, b: bestB!);
+  return <Policy>[...first, ...rest];
 }
 
-/// The first figure, in reading order, that two candidates disagree about.
-({String where, int a, int b})? firstDifference(
-    Document doc, Figures a, Figures b) {
+int _branchWidth(Witness w) {
+  var widest = 0;
+  for (final a in w.answers) {
+    if (a.values.length > widest) widest = a.values.length;
+  }
+  return widest;
+}
+
+/// One figure of a probe document, and the answer key being built for it.
+class _Place {
+  _Place(this.lineIndex, this.field);
+
+  final int lineIndex;
+  final String field;
+  bool alive = true;
+  int widest = 0;
+  final List<int> figures = <int>[];
+  final Map<int, WitnessAnswer> byFigure = <int, WitnessAnswer>{};
+}
+
+/// Replays every survivor over one probe and returns the best answer key it
+/// carries, or null when the probe narrows nothing or cannot beat the best found
+/// so far.
+///
+/// The replay is incremental and gives up early: a place whose answers have
+/// already lumped [target] values together can never beat a witness that lumps
+/// [target] together, because adding candidates only ever merges values into
+/// answers.
+Witness? _answerKey(Document doc, ExactDocument ex, List<Policy> survivors,
+    String dim, Map<String, int> rank, int target) {
+  final places = <_Place>[];
   for (var i = 0; i < doc.lines.length; i++) {
     for (final field in fields) {
-      final av = a.figure(i, field);
-      final bv = b.figure(i, field);
-      if (av != null && bv != null && av != bv) {
-        return (
-          where: "line ${doc.lines[i].number}'s ${fieldLabel(field)}",
-          a: av,
-          b: bv
-        );
-      }
+      places.add(_Place(i, field));
     }
   }
   for (final field in fields) {
-    final av = a.figure(-1, field);
-    final bv = b.figure(-1, field);
-    if (av != null && bv != null && av != bv) {
-      return (where: "the total row's ${fieldLabel(field)}", a: av, b: bv);
+    places.add(_Place(-1, field));
+  }
+  final all = <String>{};
+  var liveValues = 0;
+
+  for (final p in survivors) {
+    final figures = replayExact(p, ex);
+    if (figures.overflowed) return null;
+    final value = p.value(dim);
+    if (all.add(value) && value != inert) liveValues++;
+    var alive = 0;
+    for (final pl in places) {
+      if (!pl.alive) continue;
+      final got = figures.figure(pl.lineIndex, pl.field);
+      if (got == null) {
+        pl.alive = false;
+        continue;
+      }
+      var answer = pl.byFigure[got];
+      if (answer == null) {
+        answer = WitnessAnswer(figure: micros(got), values: <String>[]);
+        pl.byFigure[got] = answer;
+        pl.figures.add(got);
+      }
+      answer.candidates++;
+      if (!answer.values.contains(value)) {
+        answer.values.add(value);
+        if (answer.values.length > pl.widest) pl.widest = answer.values.length;
+      }
+      if (target > 0 && pl.widest >= target) {
+        pl.alive = false;
+        continue;
+      }
+      alive++;
+    }
+    if (alive == 0) return null;
+  }
+
+  // The place that leaves the fewest values under any one answer is the question
+  // worth asking, and between two that are as good, the one with the shorter
+  // answer key. Ties go to the first in reading order, so the same survivors
+  // always produce the same question.
+  _Place? chosen;
+  for (final pl in places) {
+    if (!pl.alive || pl.figures.length < 2) continue;
+    // The answers have to tell the dimension's own values apart. An answer that
+    // leaves every value standing says nothing about this dimension, and an
+    // answer that leaves only candidates the dimension cannot change says
+    // something about the stage rather than about this dimension.
+    if (!_narrowsLiveValues(pl, liveValues)) continue;
+    if (chosen == null ||
+        pl.widest < chosen.widest ||
+        (pl.widest == chosen.widest &&
+            pl.figures.length < chosen.figures.length)) {
+      chosen = pl;
     }
   }
-  return null;
+  if (chosen == null) return null;
+
+  final sorted = List<int>.from(chosen.figures)..sort();
+  final answers = <WitnessAnswer>[];
+  for (final f in sorted) {
+    final a = _inCatalogueOrder(chosen.byFigure[f]!, rank);
+    answers.add(a);
+  }
+  return Witness(
+    dimension: dim,
+    rows: probeRows(doc),
+    ask: chosen.lineIndex < 0
+        ? "the total row's ${fieldLabel(chosen.field)}"
+        : "line ${doc.lines[chosen.lineIndex].number}'s ${fieldLabel(chosen.field)}",
+    answers: answers,
+    settles: chosen.widest == 1,
+  );
+}
+
+/// Whether some answer on this place would leave at least one, but not all, of
+/// the dimension's own values standing.
+bool _narrowsLiveValues(_Place pl, int liveValues) {
+  if (liveValues < 2) return false;
+  for (final f in pl.figures) {
+    var live = 0;
+    for (final v in pl.byFigure[f]!.values) {
+      if (v != inert) live++;
+    }
+    if (live > 0 && live < liveValues) return true;
+  }
+  return false;
+}
+
+/// One answer with its values put back into catalogue order.
+WitnessAnswer _inCatalogueOrder(WitnessAnswer a, Map<String, int> rank) {
+  final values = List<String>.from(a.values);
+  values.sort((x, y) {
+    final ax = rank[x];
+    final ay = rank[y];
+    if (ax != null && ay != null) return ax.compareTo(ay);
+    if (ax != null) return -1;
+    if (ay != null) return 1;
+    return x.compareTo(y);
+  });
+  return WitnessAnswer(
+      figure: a.figure, values: values, candidates: a.candidates);
 }
 
 /// Writes a probe document as a file, with the counterparty's three columns left
@@ -136,6 +250,18 @@ List<String> probeRows(Document doc) {
 const String probeDocName = 'WITNESS';
 
 List<Document>? _probeCatalogue;
+List<ExactDocument>? _probeExact;
+
+/// The probe catalogue with each document's exact values worked out once. The
+/// search replays every survivor over every probe, and the exact values do not
+/// depend on the candidate.
+List<ExactDocument> probeExactDocuments() {
+  final cached = _probeExact;
+  if (cached != null) return cached;
+  final out = probeDocuments().map(ExactDocument.new).toList();
+  _probeExact = out;
+  return out;
+}
 
 /// The probe catalogue is fixed and ordered, so the same undetermined dimension
 /// always produces the same witness.

@@ -49,6 +49,17 @@ type Verdict struct {
 
 	// Dimensions is one verdict per dimension, in dimension order.
 	Dimensions []DimensionVerdict
+	// MarginalCombinations is how many policies the per-dimension lists in
+	// Dimensions imply, with the inert dimensions collapsed the way the
+	// enumeration collapses them.
+	//
+	// It exists because those lists are MARGINALS -- what is left of each
+	// dimension on its own -- and a reader who combines them is reading
+	// something the file may have refuted. Every survivor is inside the
+	// rectangle they describe; the rectangle is not inside the survivors. When
+	// this number is larger than the number of survivors the report says so,
+	// with both numbers, rather than leaving the reader to multiply.
+	MarginalCombinations int
 
 	// Named is whether this report is allowed to name a policy. It is false when
 	// the file carries fewer figures than the minimum, or when the figures
@@ -335,6 +346,15 @@ func judge(c Case, catalogue Catalogue, settings ReplaySettings) (Verdict, []raw
 	}
 
 	v.Dimensions, findings = dimensionVerdicts(&v, catalogue, settings, findings)
+	v.MarginalCombinations = marginalCombinations(v.Dimensions)
+	if v.MarginalCombinations > len(v.Survivors) {
+		findings = append(findings, rawFinding{
+			Code: RuleListsDoNotCombine, Row: 0,
+			Detail: fmt.Sprintf("the lists above are one per dimension and they do not combine: the values still standing imply %d policies, and %d of those %d were refuted by a figure in this file. %s survived, and it is those, not the columns, that reproduce your figures",
+				v.MarginalCombinations, v.MarginalCombinations-len(v.Survivors),
+				v.MarginalCombinations, plural(len(v.Survivors), "candidate", "candidates")),
+		})
+	}
 	findings = append(findings, refutationFindings(policies, traces, obs, catalogue, v)...)
 	return v, findings
 }
@@ -444,7 +464,7 @@ func dimensionVerdicts(v *Verdict, catalogue Catalogue, settings ReplaySettings,
 					DimensionLabel(dim), dv.Values[0], joinAnd(dv.InertFor)),
 			})
 		case len(dv.Values) > 1:
-			w, probes := findWitness(v.Survivors, dim, settings.WitnessBudget)
+			w, probes := findWitness(v.Survivors, dim, displayValues(catalogue, dim), settings.WitnessBudget)
 			dv.Witness = w
 			dv.WitnessProbes = probes
 			dv.WitnessSearched = true
@@ -460,13 +480,14 @@ func dimensionVerdicts(v *Verdict, catalogue Catalogue, settings ReplaySettings,
 			if w != nil {
 				findings = append(findings, rawFinding{
 					Code: RuleWitness, Row: 0, Field: dim, Excerpt: w.LineRows(),
-					Detail: fmt.Sprintf("one document would settle the %s. Ask the counterparty what they make of %s: with %s it is %s, and with %s it is %s",
-						DimensionLabel(dim), w.Ask, w.AValueName, w.AFigure.String(), w.BValueName, w.BFigure.String()),
+					Detail: fmt.Sprintf("one document would %s the %s. Ask the counterparty what they make of %s: %s. Any other figure refutes every one of the %d candidates still standing, and those %d are what this answer key was built from",
+						w.Verb(), DimensionLabel(dim), w.Ask, w.AnswerTextWithin(WitnessAnswerChars),
+						len(v.Survivors), len(v.Survivors)),
 				})
 			} else {
 				findings = append(findings, rawFinding{
 					Code: RuleNoWitnessFound, Row: 0, Field: dim,
-					Detail: fmt.Sprintf("none of the %d probe documents this app tries tells those %s values apart. That is not a proof that no such document exists, only that this search did not find one",
+					Detail: fmt.Sprintf("none of the %d probe documents this app tries narrows those %s values: on each of them an answer the counterparty could give is consistent with every value still standing. That is not a proof that no such document exists, only that this search did not find one",
 						probes, DimensionLabel(dim)),
 				})
 			}
@@ -474,6 +495,46 @@ func dimensionVerdicts(v *Verdict, catalogue Catalogue, settings ReplaySettings,
 		out = append(out, dv)
 	}
 	return out, findings
+}
+
+// marginalCombinations is how many policies the per-dimension lists imply.
+//
+// It is the cross product of the values left standing in each dimension, taken
+// stage by stage so that the dimensions a stage cannot see are collapsed exactly
+// as the enumeration collapses them -- which is what makes the number comparable
+// with the number of survivors rather than an inflated one that would always
+// look alarming.
+func marginalCombinations(dims []DimensionVerdict) int {
+	values := map[string][]string{}
+	for _, dv := range dims {
+		values[dv.Dimension] = dv.Values
+	}
+	modes, quanta := len(values[DimMode]), len(values[DimQuantum])
+	if modes == 0 || quanta == 0 || len(values[DimStage]) == 0 {
+		// A dimension with nothing standing in it means there are no survivors
+		// to describe, and a product with a zero in it would say the lists imply
+		// no policies at all, which is a different claim.
+		return 0
+	}
+	total := 0
+	for _, stage := range values[DimStage] {
+		n := modes * quanta
+		if OrderIsLive(stage) {
+			n *= atLeastOne(len(values[DimOrder]))
+		}
+		if AllocIsLive(stage) {
+			n *= atLeastOne(len(values[DimAlloc]))
+		}
+		total += n
+	}
+	return total
+}
+
+func atLeastOne(n int) int {
+	if n < 1 {
+		return 1
+	}
+	return n
 }
 
 // refutationFindings names, for every catalogue value that nothing surviving

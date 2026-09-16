@@ -42,17 +42,34 @@ the space:   8 rounding modes, 5 rounding quanta, 5 quantisation stages, 2 opera
              1600 tuples, 520 of them distinct arithmetic, 132 distinct answers on this file
 figures:     18 figures over 2 documents
 survivors:   8 of 520 (512 refuted)
-  rounding mode        half_up, half_down, half_even, half_odd   4 still standing
-  rounding quantum     0.01                                      settled
-  quantisation stage   after_discount, per_tax_component         2 still standing
-  operand order        discount_then_tax                         settled
-  residual allocation  —                                         cannot matter under after_discount and per_tax_component
+  rounding mode        half_up, half_down, half_even, half_odd 4 still standing
+  rounding quantum     0.01                               settled
+  quantisation stage   after_discount, per_tax_component  2 still standing
+  operand order        discount_then_tax                  settled
+  residual allocation  —                                  cannot matter under after_discount and per_tax_component
+  these lists do combine: the 8 policies they imply are the 8 that survived
   one document would settle the rounding mode:
     doc,line,qty,unit_price,discount,tax,their_net,their_tax,their_gross
     WITNESS,1,1,0.005,0,0,,,
+    WITNESS,2,1,0.015,0,0,,,
+    WITNESS,3,1,0.005,0,0,,,
     WITNESS,total,,,,,,,
-    line 1's their_net: half_up gives 0.01, half_down gives 0.00
+    the total row's their_net: 0.01 means half_down; 0.02 means half_even; 0.03 means half_odd; 0.04 means half_up
+    any other figure refutes every candidate still standing
 ```
+
+The five dimension lines are marginals: each is what is left of that dimension on
+its own. They are not a menu to combine, and the line under them says which of
+the two cases this run is — the policies they imply and the ones that survived
+are the same set here, and where they are not it prints how many of the implied
+combinations your own figures refuted.
+
+The answer key under a witness is the replay of **every** candidate still
+standing, not of two of them, and the program says a document would *settle* a
+dimension only when every answer to it leaves exactly one value. Where the best
+question it can find still leaves several — two rounding modes that agree on
+every figure above zero, say — it says the document would *narrow* the dimension
+and prints what each answer would leave.
 
 It exits `0` when every figure is reproduced and nothing is left open, `1` when
 something is still open or could not be read, and `2` when it could not do the
@@ -196,6 +213,7 @@ reader-facing pages. It prints `ALL VERIFY GREEN` only when every check passes.
 - It replays your rows under a finite catalogue of policies, and a counterparty doing something outside that catalogue — a minimum charge, a tier, a proration, a per-jurisdiction tax rounding, a currency conversion, a coarser step — cannot be matched by it
 - On a real settlement file that is the ordinary outcome rather than the exception, so the nearest candidate and the shape of its error are what you will usually get
 - What survives is almost never one policy: it is a set, and picking a member of that set breaks the first time a figure lands on a boundary where the members differ
+- What the report prints per dimension is a marginal and not a menu: the values left in one dimension do not combine freely with the values left in another, and the line that says how many of the implied combinations your figures refuted is the one to read before picking any of them
 - Two rounding modes that differ only on an exact tie will not separate on figures that never land on one, and a file of any size can leave several of them standing together
 - The rounding mode and the step are the easy half and a spreadsheet full of ROUND columns will pin them down too; what it cannot do is the stage and the residual allocation, because each answer to those is a different model
 - It says nothing about what any accounting system will do with a file, because it replays arithmetic and cannot see their software

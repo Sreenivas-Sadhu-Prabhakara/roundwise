@@ -455,7 +455,7 @@ ON CONFLICT (profile_id, code) DO UPDATE
  WHERE replay_rule.source = 'seed';
 
 INSERT INTO replay_rule (profile_id, code, title, tier, explanation, leaves_open, source)
-VALUES (1, 'RW-RP-WITNESS', 'A document that would settle an undetermined dimension.', 4, 'The row printed here is one this app has computed the answer for under each of the remaining values, and they differ. Sending it to the counterparty and comparing what comes back settles the dimension with one question.', 'The witness separates the two values named, not every value in the catalogue, and it settles that dimension only if the counterparty''s policy is in the catalogue at all.', 'seed')
+VALUES (1, 'RW-RP-LISTS-DO-NOT-COMBINE', 'The per-dimension lists imply more policies than survived.', 4, 'What the report prints per dimension is a marginal: what is left of that dimension on its own. Every survivor is inside the rectangle those lists describe, but the rectangle is not inside the survivors, and this line is printed with both numbers whenever the lists imply combinations this file refuted. Reading one value out of each list and using the result is then reading a policy your own figures ruled out.', 'It does not say which combinations were refuted -- the surviving set is the list of the ones that were not -- and it says nothing about any policy outside the catalogue.', 'seed')
 ON CONFLICT (profile_id, code) DO UPDATE
    SET title = EXCLUDED.title,
        tier = EXCLUDED.tier,
@@ -464,7 +464,16 @@ ON CONFLICT (profile_id, code) DO UPDATE
  WHERE replay_rule.source = 'seed';
 
 INSERT INTO replay_rule (profile_id, code, title, tier, explanation, leaves_open, source)
-VALUES (1, 'RW-RP-NO-WITNESS-FOUND', 'The witness search found nothing.', 3, 'This app tries a fixed catalogue of probe documents built to land on the midpoints and to leave residuals behind, which is where candidates differ if they differ anywhere. None of them separated the remaining values.', 'This is NOT a proof that no such document exists. It is a statement about a finite search. The cases where no witness can exist are the inert dimensions, and those are reported with their proof instead, never as a failed search.', 'seed')
+VALUES (1, 'RW-RP-WITNESS', 'A document whose answer would narrow, or settle, an undetermined dimension.', 4, 'The row printed here is one this app has replayed under every candidate still standing, and they do not all agree about it. The answer key beside it is that replay: each figure the counterparty could send back, and every value of the dimension still possible if they send it. It says "settle" only where each answer leaves one value, and "narrow" where an answer leaves several.', 'It narrows the values named only among the candidates still standing, and only if the counterparty''s policy is in the catalogue at all. An answer that leaves several values has not settled the dimension, and the key says which ones it leaves rather than naming one of them.', 'seed')
+ON CONFLICT (profile_id, code) DO UPDATE
+   SET title = EXCLUDED.title,
+       tier = EXCLUDED.tier,
+       explanation = EXCLUDED.explanation,
+       leaves_open = EXCLUDED.leaves_open
+ WHERE replay_rule.source = 'seed';
+
+INSERT INTO replay_rule (profile_id, code, title, tier, explanation, leaves_open, source)
+VALUES (1, 'RW-RP-NO-WITNESS-FOUND', 'The witness search found nothing.', 3, 'This app tries a fixed catalogue of probe documents built to land on the midpoints and to leave residuals behind, which is where candidates differ if they differ anywhere. On none of them does an answer the counterparty could give rule any of the remaining values out.', 'This is NOT a proof that no such document exists. It is a statement about a finite search. The cases where no witness can exist are the inert dimensions, and those are reported with their proof instead, never as a failed search.', 'seed')
 ON CONFLICT (profile_id, code) DO UPDATE
    SET title = EXCLUDED.title,
        tier = EXCLUDED.tier,

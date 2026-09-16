@@ -96,6 +96,7 @@ var ruleTiers = map[string]Tier{
 	// 4: settled, and the report says why.
 	RuleSpaceNarrowed: TierProof, RuleInertDimension: TierProof,
 	RuleRefuted: TierProof, RuleDetermined: TierProof, RuleWitness: TierProof,
+	RuleListsDoNotCombine: TierProof,
 }
 
 // testRules is the whole shipped rule book, every rule in use.

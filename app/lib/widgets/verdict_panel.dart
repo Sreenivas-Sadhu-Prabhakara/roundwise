@@ -53,6 +53,32 @@ class VerdictPanel extends StatelessWidget {
             ] else ...<Widget>[
               const SizedBox(height: 12),
               for (final d in v.dimensionVerdicts) _DimensionRow(dimension: d),
+              if (v.marginalCombinations > 0 && v.survivorCount > 0)
+                // The rows above are marginals, one per dimension. A reader who
+                // multiplies them is reading combinations this file may have
+                // refuted, so the panel says which of the two cases this is
+                // rather than leaving the arithmetic to the reader.
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Text(
+                    v.marginalCombinations > v.survivorCount
+                        ? 'These lists do not combine: they imply '
+                            '${v.marginalCombinations} policies, and '
+                            '${v.marginalCombinations - v.survivorCount} of '
+                            'those were refuted. Reading one value out of each '
+                            'row gives a policy your own figures may have ruled '
+                            'out.'
+                        : 'These lists do combine: the '
+                            '${v.marginalCombinations} policies they imply are '
+                            'the ${v.survivorCount} that survived.',
+                    style: TextStyle(
+                        color: v.marginalCombinations > v.survivorCount
+                            ? palette.openText
+                            : palette.mutedText,
+                        fontSize: 13,
+                        height: 1.4),
+                  ),
+                ),
               const SizedBox(height: 8),
               for (final d in v.dimensionVerdicts)
                 if (d.witness != null) _WitnessBlock(dimension: d),
@@ -191,20 +217,24 @@ class _WitnessBlock extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Text(
-            'One document would settle the ${dimension.label}',
+            'One document would ${w.verb} the ${dimension.label}',
             style: const TextStyle(fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 6),
           QuotedDocument(rows: w.rows),
           const SizedBox(height: 6),
           Text(
-            '${w.ask}: ${w.aValue} gives ${w.aFigure}, '
-            '${w.bValue} gives ${w.bFigure}.',
+            '${w.ask}: ${w.answerText}.',
             style: TextStyle(color: palette.mutedText, fontSize: 13),
           ),
           Text(
-            'Send it to them and compare what comes back. It separates those two '
-            'values, not every value in the catalogue.',
+            w.settles
+                ? 'Send it to them and compare what comes back. Every answer '
+                    'above names one value, and any other figure refutes every '
+                    'candidate still standing.'
+                : 'Send it to them and compare what comes back. It narrows the '
+                    'list and does not settle it: an answer above leaves more '
+                    'than one value standing.',
             style: TextStyle(color: palette.mutedText, fontSize: 12, height: 1.4),
           ),
         ],

@@ -36,7 +36,10 @@
 #   replay:<reference>:eliminated       ... how many were refuted
 #   replay:<reference>:figures          ... how many figures it compared
 #   replay:<reference>:dim:<d>:values   ... what is left of one dimension
-#   replay:<reference>:dim:<d>:witness  ... the row a witness asks about
+#   replay:<reference>:dim:<d>:witness  ... the rows a witness is made of
+#   replay:<reference>:dim:<d>:ask      ... the figure it asks the counterparty for
+#   replay:<reference>:dim:<d>:answers  ... its answer key, in words
+#   replay:<reference>:dim:<d>:verb     ... whether it would settle or narrow
 #   replay:<reference>:bestfit:policy   ... the nearest candidate when nothing matched
 #   replay:<reference>:bestfit:step     ... the step every figure is a multiple of
 #   replay:<reference>:bestfit:residuals ... the shape of what it got wrong
@@ -197,6 +200,7 @@ def resolve_replay(parts):
             "rows": lambda: report["rowCount"],
             "documents": lambda: report["documentCount"],
             "findings": lambda: report["findingCount"],
+            "combinations": lambda: verdict["marginalCombinations"],
         }.get(parts[2])
         if simple is None:
             return None, "unknown replay field %r" % parts[2]
@@ -214,14 +218,26 @@ def resolve_replay(parts):
                 if not witness:
                     return None, "no witness for %r" % parts[3]
                 # The line rows only: the header is the same every time and the
-                # total row states nothing.
+                # total row states nothing. They are joined with newlines, which
+                # normalise() folds to spaces, so the page can print them one to
+                # a line the way the file is written.
                 rows = witness["rows"]
-                return join(rows[1:-1]) if len(rows) > 2 else join(rows), None
+                return "\n".join(rows[1:-1] if len(rows) > 2 else rows), None
             if parts[4] == "ask":
                 witness = d.get("witness")
                 if not witness:
                     return None, "no witness for %r" % parts[3]
                 return witness["ask"], None
+            if parts[4] == "answers":
+                witness = d.get("witness")
+                if not witness:
+                    return None, "no witness for %r" % parts[3]
+                return witness["answerText"], None
+            if parts[4] == "verb":
+                witness = d.get("witness")
+                if not witness:
+                    return None, "no witness for %r" % parts[3]
+                return witness["verb"], None
             if parts[4] == "inert":
                 return join(d["inertFor"]) if d["inertFor"] else "—", None
             return None, "unknown dimension field %r" % parts[4]

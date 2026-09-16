@@ -309,49 +309,140 @@ class Finding {
       );
 }
 
-/// A document that would tell two surviving candidates apart.
+/// One figure the counterparty could send back, and what would still be
+/// standing if they did.
+class WitnessAnswer {
+  WitnessAnswer({
+    required this.figure,
+    required this.values,
+    this.candidates = 0,
+  });
+
+  /// The answer.
+  final String figure;
+
+  /// The values of the dimension carried by the survivors that produce it, in
+  /// catalogue order. [inert] appears here when a survivor that produces it is
+  /// one the dimension cannot change at all.
+  final List<String> values;
+
+  /// How many survivors produce it.
+  int candidates;
+
+  static WitnessAnswer fromJson(Map<String, dynamic> json) => WitnessAnswer(
+        figure: json['figure'] as String? ?? '',
+        values: ((json['values'] as List<dynamic>?) ?? <dynamic>[])
+            .map((v) => v as String)
+            .toList(),
+        candidates: (json['candidates'] as num?)?.toInt() ?? 0,
+      );
+}
+
+/// A document whose answer would narrow, or settle, one dimension.
+///
+/// What it claims is checked against EVERY surviving candidate, not against the
+/// two it was found from. [answers] is the whole answer key: each figure the
+/// counterparty could send back, and every value of the dimension still possible
+/// if they send it. When each answer leaves exactly one value the witness
+/// settles the dimension and says so; when an answer leaves several it says
+/// that instead.
 class Witness {
   const Witness({
+    required this.dimension,
     required this.rows,
     required this.ask,
-    required this.aValue,
-    required this.bValue,
-    required this.aFigure,
-    required this.bFigure,
-    required this.aPolicy,
-    required this.bPolicy,
+    required this.answers,
+    required this.settles,
   });
+
+  /// The dimension the answer key is about.
+  final String dimension;
 
   /// The probe written as a file: the header, the lines, then the total row,
   /// with the counterparty's columns left blank for them to fill in.
   final List<String> rows;
 
-  /// The figure the two candidates disagree about.
+  /// The figure the counterparty is being asked for.
   final String ask;
-  final String aValue;
-  final String bValue;
-  final String aFigure;
-  final String bFigure;
-  final String aPolicy;
-  final String bPolicy;
+
+  /// Every figure a surviving candidate makes of that figure, in ascending
+  /// order, with the values each answer would leave standing.
+  final List<WitnessAnswer> answers;
+
+  /// True when every answer leaves exactly one value, so whatever the
+  /// counterparty replies the dimension is settled.
+  final bool settles;
 
   String get fileText => '${rows.join('\n')}\n';
+
+  /// The word for what this witness does. Nothing in this app prints "settle"
+  /// for a question that does not.
+  String get verb => settles ? 'settle' : 'narrow';
+
+  /// The answer key in words: each figure the counterparty could send back, and
+  /// what it would leave.
+  String get answerText => _answerParts.join('; ');
+
+  List<String> get _answerParts => answers
+      .map((a) =>
+          '${a.figure} ${a.values.length == 1 ? "means" : "leaves"} ${witnessValues(a.values)}')
+      .toList();
+
+  /// The answer key trimmed to fit a one-line finding, with a count of what was
+  /// left out. It never trims silently: a key that did not fit says so, and the
+  /// whole of it is printed under the document.
+  String answerTextWithin(int limit) {
+    final parts = _answerParts;
+    final max = limit <= 0 ? witnessAnswerChars : limit;
+    final shown = <String>[];
+    var used = 0;
+    for (var i = 0; i < parts.length; i++) {
+      if (i > 0 && used + 2 + parts[i].length > max) break;
+      shown.add(parts[i]);
+      used += parts[i].length + 2;
+    }
+    var text = shown.join('; ');
+    final left = parts.length - shown.length;
+    if (left > 0) {
+      text += '; and $left more '
+          '${left == 1 ? 'answer' : 'answers'}, printed in full with the '
+          'document below';
+    }
+    return text;
+  }
 
   static Witness? fromJson(Map<String, dynamic>? json) {
     if (json == null) return null;
     return Witness(
+      dimension: json['dimension'] as String? ?? '',
       rows: ((json['rows'] as List<dynamic>?) ?? <dynamic>[])
           .map((r) => r as String)
           .toList(),
       ask: json['ask'] as String? ?? '',
-      aValue: json['aValue'] as String? ?? '',
-      bValue: json['bValue'] as String? ?? '',
-      aFigure: json['aFigure'] as String? ?? '',
-      bFigure: json['bFigure'] as String? ?? '',
-      aPolicy: json['aPolicy'] as String? ?? '',
-      bPolicy: json['bPolicy'] as String? ?? '',
+      answers: ((json['answers'] as List<dynamic>?) ?? <dynamic>[])
+          .map((a) => WitnessAnswer.fromJson(a as Map<String, dynamic>))
+          .toList(),
+      settles: json['settles'] as bool? ?? false,
     );
   }
+}
+
+/// How much of an answer key a one-line finding carries. The whole key is
+/// printed under the document in the verdict block.
+const int witnessAnswerChars = 480;
+
+/// Renders the values one answer leaves. An [inert] among them is written out
+/// rather than shown as a dash: the reader is being told that the answer is also
+/// consistent with a candidate the dimension cannot change, which is a sentence
+/// and not a symbol.
+String witnessValues(List<String> values) {
+  final out = values
+      .map((v) => v == inert ? 'a candidate it cannot change' : v)
+      .toList();
+  if (out.isEmpty) return '';
+  if (out.length == 1) return out.first;
+  if (out.length == 2) return '${out[0]} or ${out[1]}';
+  return '${out.sublist(0, out.length - 1).join(', ')} or ${out.last}';
 }
 
 /// What the file settled about one dimension.
@@ -460,6 +551,7 @@ class Verdict {
     required this.spaceSummary,
     required this.inert,
     required this.dimensionVerdicts,
+    required this.marginalCombinations,
     required this.named,
     required this.minObservations,
     required this.observations,
@@ -490,6 +582,15 @@ class Verdict {
   final List<InertSummary> inert;
   final List<DimensionVerdict> dimensionVerdicts;
 
+  /// How many policies the per-dimension lists in [dimensionVerdicts] imply,
+  /// with the inert dimensions collapsed the way the enumeration collapses them.
+  ///
+  /// Those lists are MARGINALS -- what is left of each dimension on its own --
+  /// and a reader who combines them is reading something the file may have
+  /// refuted. Every survivor is inside the rectangle they describe; the
+  /// rectangle is not inside the survivors.
+  final int marginalCombinations;
+
   /// Whether this report is allowed to name a policy at all.
   final bool named;
   final int minObservations;
@@ -509,6 +610,7 @@ class Verdict {
     spaceSummary: '',
     inert: <InertSummary>[],
     dimensionVerdicts: <DimensionVerdict>[],
+    marginalCombinations: 0,
     named: false,
     minObservations: 0,
     observations: 0,
@@ -546,6 +648,8 @@ class Verdict {
             ((json['dimensions'] as List<dynamic>?) ?? <dynamic>[])
                 .map((v) => DimensionVerdict.fromJson(v as Map<String, dynamic>))
                 .toList(),
+        marginalCombinations:
+            (json['marginalCombinations'] as num?)?.toInt() ?? 0,
         named: json['named'] as bool? ?? false,
         minObservations: (json['minObservations'] as num?)?.toInt() ?? 0,
         observations: (json['observations'] as num?)?.toInt() ?? 0,

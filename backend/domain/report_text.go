@@ -147,17 +147,31 @@ func (r Report) VerdictText() string {
 		fmt.Fprintf(&b, "  %-20s %-34s %s\n", DimensionLabel(dv.Dimension), value, note)
 	}
 
+	// The five lines above are marginals, and a reader who multiplies them is
+	// reading combinations this file may have refuted. Both numbers are known,
+	// so the report states which of the two cases this is rather than leaving
+	// the arithmetic to the reader.
+	if v.MarginalCombinations > 0 && len(v.Survivors) > 0 {
+		if v.MarginalCombinations > len(v.Survivors) {
+			fmt.Fprintf(&b, "  these lists do not combine: they imply %d policies, and %d of those were refuted\n",
+				v.MarginalCombinations, v.MarginalCombinations-len(v.Survivors))
+		} else {
+			fmt.Fprintf(&b, "  these lists do combine: the %d policies they imply are the %d that survived\n",
+				v.MarginalCombinations, len(v.Survivors))
+		}
+	}
+
 	for _, dv := range v.Dimensions {
 		if dv.Witness == nil {
 			continue
 		}
-		fmt.Fprintf(&b, "  one document would settle the %s:\n", DimensionLabel(dv.Dimension))
+		fmt.Fprintf(&b, "  one document would %s the %s:\n",
+			dv.Witness.Verb(), DimensionLabel(dv.Dimension))
 		for _, row := range dv.Witness.Rows {
 			fmt.Fprintf(&b, "    %s\n", row)
 		}
-		fmt.Fprintf(&b, "    %s: %s gives %s, %s gives %s\n",
-			dv.Witness.Ask, dv.Witness.AValueName, dv.Witness.AFigure.String(),
-			dv.Witness.BValueName, dv.Witness.BFigure.String())
+		fmt.Fprintf(&b, "    %s: %s\n", dv.Witness.Ask, dv.Witness.AnswerText())
+		b.WriteString("    any other figure refutes every candidate still standing\n")
 	}
 
 	if v.BestFit != nil {

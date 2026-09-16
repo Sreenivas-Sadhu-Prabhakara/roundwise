@@ -126,7 +126,7 @@ INSERT INTO replay_finding (profile_id, run_id, finding_no, rule_code, row_no, d
 SELECT 1, r.id, 7, 'RW-RP-WITNESS', 0, '',
        '', 'stage', 4,
        'WITNESS,1,2,0.015,0.125,0.19,,,',
-       'one document would settle the quantisation stage. Ask the counterparty what they make of line 1''s their_tax: with after_discount it is 0.01, and with per_tax_component it is 0.00',
+       'one document would settle the quantisation stage. Ask the counterparty what they make of line 1''s their_tax: 0.00 means per_tax_component; 0.01 means after_discount. Any other figure refutes every one of the 8 candidates still standing, and those 8 are what this answer key was built from',
        rr.title, rr.explanation, rr.leaves_open
   FROM replay_run r, replay_rule rr
  WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'
@@ -138,8 +138,8 @@ INSERT INTO replay_finding (profile_id, run_id, finding_no, rule_code, row_no, d
                             rule_title, explanation, leaves_open)
 SELECT 1, r.id, 8, 'RW-RP-WITNESS', 0, '',
        '', 'mode', 4,
-       'WITNESS,1,1,0.005,0,0,,,',
-       'one document would settle the rounding mode. Ask the counterparty what they make of line 1''s their_net: with half_up it is 0.01, and with half_down it is 0.00',
+       'WITNESS,1,1,0.005,0,0,,, ; WITNESS,2,1,0.015,0,0,,, ; WITNESS,3,1,0.005,0,0,,,',
+       'one document would settle the rounding mode. Ask the counterparty what they make of the total row''s their_net: 0.01 means half_down; 0.02 means half_even; 0.03 means half_odd; 0.04 means half_up. Any other figure refutes every one of the 8 candidates still standing, and those 8 are what this answer key was built from',
        rr.title, rr.explanation, rr.leaves_open
   FROM replay_run r, replay_rule rr
  WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'
@@ -407,8 +407,8 @@ INSERT INTO replay_finding (profile_id, run_id, finding_no, rule_code, row_no, d
                             rule_title, explanation, leaves_open)
 SELECT 1, r.id, 8, 'RW-RP-WITNESS', 0, '',
        '', 'order', 4,
-       'WITNESS,1,1,0.005,0.05,0.0825,,,',
-       'one document would settle the operand order. Ask the counterparty what they make of line 1''s their_tax: with discount_then_tax it is 0.0004, and with tax_then_discount it is 0.0003',
+       'WITNESS,1,1,0.005,0,0.05,,,',
+       'one document would narrow the operand order. Ask the counterparty what they make of line 1''s their_gross: 0.00 leaves discount_then_tax, tax_then_discount or a candidate it cannot change; 0.005 leaves discount_then_tax, tax_then_discount or a candidate it cannot change; 0.0052 leaves discount_then_tax, tax_then_discount or a candidate it cannot change; 0.0053 leaves discount_then_tax, tax_then_discount or a candidate it cannot change; 0.006 leaves discount_then_tax, tax_then_discount or a candidate it cannot change; and 6 more answers, printed in full with the document below. Any other figure refutes every one of the 520 candidates still standing, and those 520 are what this answer key was built from',
        rr.title, rr.explanation, rr.leaves_open
   FROM replay_run r, replay_rule rr
  WHERE r.profile_id = 1 AND r.reference = 'DEMO-0002'
@@ -420,8 +420,8 @@ INSERT INTO replay_finding (profile_id, run_id, finding_no, rule_code, row_no, d
                             rule_title, explanation, leaves_open)
 SELECT 1, r.id, 9, 'RW-RP-WITNESS', 0, '',
        '', 'stage', 4,
-       'WITNESS,1,3,0.015,0.125,0.0825,,,',
-       'one document would settle the quantisation stage. Ask the counterparty what they make of line 1''s their_tax: with after_discount it is 0.0033, and with per_tax_component it is 0.0032',
+       'WITNESS,1,1,0.005,0,0,,,',
+       'one document would narrow the quantisation stage. Ask the counterparty what they make of line 1''s their_tax: 0.00 leaves per_line, after_discount, per_tax_component, at_total or none_until_end; 0.01 means none_until_end; 0.10 means none_until_end; 1.00 means none_until_end. Any other figure refutes every one of the 520 candidates still standing, and those 520 are what this answer key was built from',
        rr.title, rr.explanation, rr.leaves_open
   FROM replay_run r, replay_rule rr
  WHERE r.profile_id = 1 AND r.reference = 'DEMO-0002'
@@ -433,8 +433,8 @@ INSERT INTO replay_finding (profile_id, run_id, finding_no, rule_code, row_no, d
                             rule_title, explanation, leaves_open)
 SELECT 1, r.id, 10, 'RW-RP-WITNESS', 0, '',
        '', 'allocation', 4,
-       'WITNESS,1,1,0.005,0,0.05,,, ; WITNESS,2,1,0.005,0,0.05,,, ; WITNESS,3,1,0.005,0,0.05,,,',
-       'one document would settle the residual allocation. Ask the counterparty what they make of line 1''s their_tax: with largest_remainder it is 0.0003, and with first_row it is 0.0004',
+       'WITNESS,1,1,3.3333,0,0.1,,, ; WITNESS,2,1,7.7777,0,0.1,,, ; WITNESS,3,1,3.3333,0,0.1,,,',
+       'one document would narrow the residual allocation. Ask the counterparty what they make of line 2''s their_tax: 0.00 leaves first_row, last_row, round_robin or a candidate it cannot change; 0.70 leaves first_row, last_row, round_robin or a candidate it cannot change; 0.77 leaves first_row, last_row, round_robin or a candidate it cannot change; 0.777 leaves first_row, last_row, round_robin or a candidate it cannot change; 0.7777 leaves first_row, last_row, round_robin or a candidate it cannot change; 0.7778 leaves largest_remainder, round_robin or a candidate it cannot change; and 4 more answers, printed in full with the document below. Any other figure refutes every one of the 520 candidates still standing, and those 520 are what this answer key was built from',
        rr.title, rr.explanation, rr.leaves_open
   FROM replay_run r, replay_rule rr
  WHERE r.profile_id = 1 AND r.reference = 'DEMO-0002'
@@ -447,7 +447,7 @@ INSERT INTO replay_finding (profile_id, run_id, finding_no, rule_code, row_no, d
 SELECT 1, r.id, 11, 'RW-RP-WITNESS', 0, '',
        '', 'mode', 4,
        'WITNESS,1,1,0.005,0,0.05,,,',
-       'one document would settle the rounding mode. Ask the counterparty what they make of line 1''s their_tax: with half_up it is 0.0003, and with half_down it is 0.0002',
+       'one document would narrow the rounding mode. Ask the counterparty what they make of line 1''s their_gross: 0.00 leaves half_up, half_down, half_even, half_odd, floor or toward_zero; 0.005 leaves half_up, half_down, half_even, half_odd, floor or toward_zero; 0.0052 leaves half_down, half_even, floor or toward_zero; 0.0053 leaves half_up, half_odd, ceiling or away_from_zero; 0.006 leaves ceiling or away_from_zero; 0.01 leaves half_up, half_down, half_even, half_odd, ceiling or away_from_zero; 0.02 leaves ceiling or away_from_zero; 0.10 leaves ceiling or away_from_zero; and 3 more answers, printed in full with the document below. Any other figure refutes every one of the 520 candidates still standing, and those 520 are what this answer key was built from',
        rr.title, rr.explanation, rr.leaves_open
   FROM replay_run r, replay_rule rr
  WHERE r.profile_id = 1 AND r.reference = 'DEMO-0002'
@@ -459,8 +459,8 @@ INSERT INTO replay_finding (profile_id, run_id, finding_no, rule_code, row_no, d
                             rule_title, explanation, leaves_open)
 SELECT 1, r.id, 12, 'RW-RP-WITNESS', 0, '',
        '', 'quantum', 4,
-       'WITNESS,1,1,0.005,0,0.05,,,',
-       'one document would settle the rounding quantum. Ask the counterparty what they make of line 1''s their_tax: with 0.0001 it is 0.0003, and with 0.001 it is 0.00',
+       'WITNESS,1,7,0.015,0,0.1,,,',
+       'one document would settle the rounding quantum. Ask the counterparty what they make of line 1''s their_gross: 0.00 means 1; 0.10 means 0.1; 0.11 means 0.01; 0.115 means 0.001; 0.1155 means 0.0001; 0.116 means 0.001; 0.12 means 0.01; 0.13 means 0.01; 0.20 means 0.1; 0.30 means 0.1; 1.00 means 1; 2.00 means 1. Any other figure refutes every one of the 520 candidates still standing, and those 520 are what this answer key was built from',
        rr.title, rr.explanation, rr.leaves_open
   FROM replay_run r, replay_rule rr
  WHERE r.profile_id = 1 AND r.reference = 'DEMO-0002'

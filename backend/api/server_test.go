@@ -501,11 +501,17 @@ func TestReplay_HappyPath(t *testing.T) {
 					InertProof string   `json:"inertProof"`
 					Determined bool     `json:"determined"`
 					Witness    *struct {
-						Rows     []string `json:"rows"`
-						FileText string   `json:"fileText"`
-						Ask      string   `json:"ask"`
-						AFigure  string   `json:"aFigure"`
-						BFigure  string   `json:"bFigure"`
+						Rows       []string `json:"rows"`
+						FileText   string   `json:"fileText"`
+						Ask        string   `json:"ask"`
+						Settles    bool     `json:"settles"`
+						Verb       string   `json:"verb"`
+						AnswerText string   `json:"answerText"`
+						Answers    []struct {
+							Figure     string   `json:"figure"`
+							Values     []string `json:"values"`
+							Candidates int      `json:"candidates"`
+						} `json:"answers"`
 					} `json:"witness"`
 				} `json:"dimensions"`
 			} `json:"verdict"`
@@ -567,12 +573,33 @@ func TestReplay_HappyPath(t *testing.T) {
 		}
 		if d.Witness != nil {
 			sawWitness = true
-			if len(d.Witness.Rows) < 2 || d.Witness.FileText == "" || d.Witness.Ask == "" {
-				t.Errorf("%s carries an empty witness: %+v", d.Dimension, d.Witness)
+			w := d.Witness
+			if len(w.Rows) < 2 || w.FileText == "" || w.Ask == "" || w.AnswerText == "" {
+				t.Errorf("%s carries an empty witness: %+v", d.Dimension, w)
 			}
-			if d.Witness.AFigure == d.Witness.BFigure {
-				t.Errorf("%s: the witness claims two figures differ and both are %s",
-					d.Dimension, d.Witness.AFigure)
+			if len(w.Answers) < 2 {
+				t.Errorf("%s: the witness offers %d answers, so nothing about it separates anything",
+					d.Dimension, len(w.Answers))
+			}
+			// The answer key is the claim. Every answer names at least one value,
+			// no figure is offered twice, and a witness that says it settles the
+			// dimension leaves exactly one value under every answer.
+			seen := map[string]bool{}
+			for _, a := range w.Answers {
+				if seen[a.Figure] {
+					t.Errorf("%s: the answer key lists %s twice", d.Dimension, a.Figure)
+				}
+				seen[a.Figure] = true
+				if len(a.Values) == 0 || a.Candidates == 0 {
+					t.Errorf("%s: an answer of %s leaves nothing standing", d.Dimension, a.Figure)
+				}
+				if w.Settles && len(a.Values) != 1 {
+					t.Errorf("%s: the witness says it would settle the dimension and an answer of %s leaves %v",
+						d.Dimension, a.Figure, a.Values)
+				}
+			}
+			if w.Settles != (w.Verb == "settle") {
+				t.Errorf("%s: the witness says it would %q and settles=%v", d.Dimension, w.Verb, w.Settles)
 			}
 		}
 	}

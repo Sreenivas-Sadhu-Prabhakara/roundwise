@@ -61,6 +61,8 @@ void main() {
             reason: 'survivorCount');
         expect(got.verdict.eliminated, want['eliminated'], reason: 'eliminated');
         expect(got.verdict.named, want['named'], reason: 'named');
+        expect(got.verdict.marginalCombinations, want['marginalCombinations'],
+            reason: 'marginalCombinations');
         expect(got.clean, want['clean'], reason: 'clean');
         expect(got.openOrWrong, want['openOrWrong'], reason: 'openOrWrong');
       });
@@ -90,10 +92,10 @@ void main() {
           if (g.witness != null) {
             expect(g.witness!.ask, w['witnessAsk'],
                 reason: '${g.dimension} witness ask');
-            expect(g.witness!.aFigure, w['witnessA'],
-                reason: '${g.dimension} witness first figure');
-            expect(g.witness!.bFigure, w['witnessB'],
-                reason: '${g.dimension} witness second figure');
+            expect(g.witness!.settles, w['witnessSettles'],
+                reason: '${g.dimension} witness settles');
+            expect(g.witness!.answerText, w['witnessAnswers'],
+                reason: '${g.dimension} witness answer key');
           }
         }
       });

@@ -31,6 +31,7 @@ const String ruleInertDimension = 'RW-RP-INERT-DIMENSION';
 const String ruleRefuted = 'RW-RP-REFUTED';
 const String ruleDetermined = 'RW-RP-DETERMINED';
 const String ruleUndetermined = 'RW-RP-UNDETERMINED';
+const String ruleListsDoNotCombine = 'RW-RP-LISTS-DO-NOT-COMBINE';
 const String ruleWitness = 'RW-RP-WITNESS';
 const String ruleNoWitnessFound = 'RW-RP-NO-WITNESS-FOUND';
 const String ruleThinEvidence = 'RW-RP-THIN-EVIDENCE';
@@ -65,6 +66,7 @@ const List<String> allRuleCodes = <String>[
   ruleRefuted,
   ruleDetermined,
   ruleUndetermined,
+  ruleListsDoNotCombine,
   ruleWitness,
   ruleNoWitnessFound,
   ruleThinEvidence,

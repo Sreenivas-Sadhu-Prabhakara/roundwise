@@ -29,33 +29,34 @@ type parityCase struct {
 }
 
 type parityExpected struct {
-	RowCount           int             `json:"rowCount"`
-	DocumentCount      int             `json:"documentCount"`
-	ObservationCount   int             `json:"observationCount"`
-	Clean              bool            `json:"clean"`
-	OpenOrWrong        int             `json:"openOrWrong"`
-	TooLarge           bool            `json:"tooLarge"`
-	Tuples             int             `json:"tuples"`
-	Behaviours         int             `json:"behaviours"`
-	ObservedBehaviours int             `json:"observedBehaviours"`
-	SurvivorCount      int             `json:"survivorCount"`
-	Eliminated         int             `json:"eliminated"`
-	Named              bool            `json:"named"`
-	Survivors          []string        `json:"survivors"`
-	Dimensions         []parityDim     `json:"dimensions"`
-	BestFit            *parityBestFit  `json:"bestFit"`
-	Findings           []parityFinding `json:"findings"`
+	RowCount             int             `json:"rowCount"`
+	DocumentCount        int             `json:"documentCount"`
+	ObservationCount     int             `json:"observationCount"`
+	Clean                bool            `json:"clean"`
+	OpenOrWrong          int             `json:"openOrWrong"`
+	TooLarge             bool            `json:"tooLarge"`
+	Tuples               int             `json:"tuples"`
+	Behaviours           int             `json:"behaviours"`
+	ObservedBehaviours   int             `json:"observedBehaviours"`
+	SurvivorCount        int             `json:"survivorCount"`
+	Eliminated           int             `json:"eliminated"`
+	Named                bool            `json:"named"`
+	MarginalCombinations int             `json:"marginalCombinations"`
+	Survivors            []string        `json:"survivors"`
+	Dimensions           []parityDim     `json:"dimensions"`
+	BestFit              *parityBestFit  `json:"bestFit"`
+	Findings             []parityFinding `json:"findings"`
 }
 
 type parityDim struct {
-	Dimension  string   `json:"dimension"`
-	Values     []string `json:"values"`
-	InertFor   []string `json:"inertFor"`
-	Determined bool     `json:"determined"`
-	Witness    []string `json:"witness"`
-	WitnessAsk string   `json:"witnessAsk"`
-	WitnessA   string   `json:"witnessA"`
-	WitnessB   string   `json:"witnessB"`
+	Dimension      string   `json:"dimension"`
+	Values         []string `json:"values"`
+	InertFor       []string `json:"inertFor"`
+	Determined     bool     `json:"determined"`
+	Witness        []string `json:"witness"`
+	WitnessAsk     string   `json:"witnessAsk"`
+	WitnessSettles bool     `json:"witnessSettles"`
+	WitnessAnswers string   `json:"witnessAnswers"`
 }
 
 type parityBestFit struct {
@@ -123,6 +124,7 @@ func TestParityGolden(t *testing.T) {
 		check("survivorCount", len(r.Verdict.Survivors), want.SurvivorCount)
 		check("eliminated", r.Verdict.Eliminated, want.Eliminated)
 		check("named", r.Verdict.Named, want.Named)
+		check("marginalCombinations", r.Verdict.MarginalCombinations, want.MarginalCombinations)
 
 		if len(r.Verdict.Survivors) == len(want.Survivors) {
 			for i, p := range r.Verdict.Survivors {
@@ -154,6 +156,11 @@ func TestParityGolden(t *testing.T) {
 				}
 				if !sameStrings(gotWitness, w.Witness) {
 					t.Errorf("%s: %s witness is %v, want %v", tc.Name, d.Dimension, gotWitness, w.Witness)
+				}
+				if d.Witness != nil {
+					check("witnessAsk", d.Witness.Ask, w.WitnessAsk)
+					check("witnessSettles", d.Witness.Settles, w.WitnessSettles)
+					check("witnessAnswers", d.Witness.AnswerText(), w.WitnessAnswers)
 				}
 			}
 		}
@@ -210,6 +217,7 @@ func TestParityGoldenCoversEveryShape(t *testing.T) {
 	}
 	for _, code := range []string{
 		RuleDetermined, RuleUndetermined, RuleWitness, RuleInertDimension,
+		RuleListsDoNotCombine,
 		RuleRefuted, RuleThinEvidence, RuleNoDiscrimination,
 		RuleNoExactMatch, RuleResidualFingerprint, RuleQuantumOutside,
 		RuleNoHeader, RuleNotANumber, RuleTooManyPlaces, RuleLineRepeated,

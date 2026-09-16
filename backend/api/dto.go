@@ -233,30 +233,40 @@ func policiesToDTO(policies []domain.Policy) []policyDTO {
 	return out
 }
 
-// witnessDTO is a document that would settle an undetermined dimension.
+// witnessDTO is a document whose answer would narrow, or settle, an
+// undetermined dimension, with the answer key it was found with.
 type witnessDTO struct {
-	Rows       []string `json:"rows"`
-	FileText   string   `json:"fileText"`
-	Ask        string   `json:"ask"`
-	AValue     string   `json:"aValue"`
-	BValue     string   `json:"bValue"`
-	AFigure    string   `json:"aFigure"`
-	BFigure    string   `json:"bFigure"`
-	APolicy    string   `json:"aPolicy"`
-	BPolicy    string   `json:"bPolicy"`
-	Difference string   `json:"difference"`
+	Rows       []string           `json:"rows"`
+	FileText   string             `json:"fileText"`
+	Ask        string             `json:"ask"`
+	Settles    bool               `json:"settles"`
+	Verb       string             `json:"verb"`
+	AnswerText string             `json:"answerText"`
+	Answers    []witnessAnswerDTO `json:"answers"`
+}
+
+// witnessAnswerDTO is one figure the counterparty could send back, and what it
+// would leave standing.
+type witnessAnswerDTO struct {
+	Figure     string   `json:"figure"`
+	Values     []string `json:"values"`
+	Candidates int      `json:"candidates"`
 }
 
 func witnessToDTO(w *domain.Witness) *witnessDTO {
 	if w == nil {
 		return nil
 	}
+	answers := make([]witnessAnswerDTO, 0, len(w.Answers))
+	for _, a := range w.Answers {
+		answers = append(answers, witnessAnswerDTO{
+			Figure: a.Figure.String(), Values: nonNil(a.Values), Candidates: a.Candidates,
+		})
+	}
 	return &witnessDTO{
 		Rows: w.Rows, FileText: w.FileText(), Ask: w.Ask,
-		AValue: w.AValueName, BValue: w.BValueName,
-		AFigure: w.AFigure.String(), BFigure: w.BFigure.String(),
-		APolicy: w.A.String(), BPolicy: w.B.String(),
-		Difference: (w.AFigure - w.BFigure).String(),
+		Settles: w.Settles, Verb: w.Verb(), AnswerText: w.AnswerText(),
+		Answers: answers,
 	}
 }
 
@@ -321,10 +331,15 @@ type verdictDTO struct {
 	SpaceSummary       string                `json:"spaceSummary"`
 	Inert              []inertSummaryDTO     `json:"inert"`
 	Dimensions         []dimensionVerdictDTO `json:"dimensions"`
-	Named              bool                  `json:"named"`
-	MinObservations    int                   `json:"minObservations"`
-	Observations       int                   `json:"observations"`
-	BestFit            *bestFitDTO           `json:"bestFit"`
+	// MarginalCombinations is how many policies the per-dimension lists imply.
+	// It is on the wire because a reader who multiplies those lists is reading
+	// combinations the file may have refuted, and an interface needs both
+	// numbers to say so.
+	MarginalCombinations int         `json:"marginalCombinations"`
+	Named                bool        `json:"named"`
+	MinObservations      int         `json:"minObservations"`
+	Observations         int         `json:"observations"`
+	BestFit              *bestFitDTO `json:"bestFit"`
 }
 
 // maxSurvivorsOnTheWire caps how many surviving candidates a response lists.
@@ -375,7 +390,8 @@ func verdictToDTO(v domain.Verdict) verdictDTO {
 		Eliminated: v.Eliminated, SpaceComplete: v.SpaceComplete,
 		MissingDimensions: nonNil(v.MissingDimensions), Narrowed: v.Narrowed,
 		SpaceSummary: v.SpaceSummary, Inert: inert, Dimensions: dims,
-		Named: v.Named, MinObservations: v.MinObservations, Observations: v.Observations,
+		MarginalCombinations: v.MarginalCombinations,
+		Named:                v.Named, MinObservations: v.MinObservations, Observations: v.Observations,
 		BestFit: best,
 	}
 }

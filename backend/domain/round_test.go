@@ -2,6 +2,9 @@ package domain
 
 import (
 	"math/big"
+	"os"
+	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -26,8 +29,8 @@ func quantiseMicros(t *testing.T, value, quantum Micros, mode string) Micros {
 func TestRoundingModes(t *testing.T) {
 	const q = QuantumHundredth // 0.01
 
-	// in is written in micros: 12_500 is 0.0125, exactly half a hundredth above
-	// 0.01.
+	// in is written in micros: 10_000 is 0.01, one hundredth, and 15_000 is
+	// 0.015, the midpoint between one hundredth and two.
 	tests := []struct {
 		name string
 		in   Micros
@@ -180,4 +183,106 @@ func TestFloorStepsRemainderIsNeverNegative(t *testing.T) {
 			t.Errorf("floorSteps(%d, 100) = %s remainder %s, which rebuilds as %s", n, steps, rem, back)
 		}
 	}
+}
+
+// The explainer's worked table of the eight modes, replayed through the rounder
+// it describes.
+//
+// The page tells the reader "you can check each cell on paper", which makes
+// every cell a claim about this program. This test is the gate on that claim: it
+// reads the table out of explainer/index.html and rounds each column's value
+// under each row's mode, so a cell that disagrees with the arithmetic turns the
+// suite red instead of teaching a reader something false. The page ships
+// byte-for-byte in the companion repo, which check 25 of the gate enforces, so
+// covering this copy covers both.
+//
+// It reads a file, which a test may do and the package under test may not.
+func TestExplainerRoundingTableIsWhatThisProgramDoes(t *testing.T) {
+	const page = "../../explainer/index.html"
+	body, err := os.ReadFile(page)
+	if err != nil {
+		t.Fatalf("read %s: %v", page, err)
+	}
+	table := modeTable(t, string(body))
+	if len(table.values) < 3 {
+		t.Fatalf("the mode table has %d value columns, want at least three", len(table.values))
+	}
+	if len(table.rows) != len(catalogueCodes[DimMode]) {
+		t.Fatalf("the mode table has %d rows and the catalogue ships %d modes",
+			len(table.rows), len(catalogueCodes[DimMode]))
+	}
+	seen := map[string]bool{}
+	for _, row := range table.rows {
+		seen[row.mode] = true
+		for i, cell := range row.cells {
+			want := quantiseMicros(t, table.values[i], QuantumHundredth, row.mode)
+			if cell != want.Format(2) {
+				t.Errorf("%s: the page says %s rounds %s to %s, and this program makes it %s",
+					page, row.mode, table.values[i], cell, want.Format(2))
+			}
+		}
+	}
+	for _, mode := range catalogueCodes[DimMode] {
+		if !seen[mode] {
+			t.Errorf("%s: the table has no row for %s", page, mode)
+		}
+	}
+}
+
+type explainerTable struct {
+	values []Micros
+	rows   []explainerRow
+}
+
+type explainerRow struct {
+	mode  string
+	cells []string
+}
+
+var (
+	numericCell = regexp.MustCompile(`<t[hd] class="n">([^<]+)</t[hd]>`)
+	modeCell    = regexp.MustCompile(`<td><code>([a-z_]+)</code></td>`)
+)
+
+// modeTable reads the one table on the explainer whose first heading is Mode.
+func modeTable(t *testing.T, page string) explainerTable {
+	t.Helper()
+	start := strings.Index(page, "<tr><th>Mode</th>")
+	if start < 0 {
+		t.Fatal("the explainer has no table of rounding modes")
+	}
+	end := strings.Index(page[start:], "</table>")
+	if end < 0 {
+		t.Fatal("the rounding mode table is never closed")
+	}
+	block := page[start : start+end]
+
+	out := explainerTable{}
+	for _, line := range strings.Split(block, "\n") {
+		cells := numericCell.FindAllStringSubmatch(line, -1)
+		if strings.Contains(line, "<th>Mode</th>") {
+			for _, c := range cells {
+				v, err := ParseMicros(c[1])
+				if err != nil {
+					t.Fatalf("the column heading %q is not a number this app can read: %v", c[1], err)
+				}
+				out.values = append(out.values, v)
+			}
+			continue
+		}
+		mode := modeCell.FindStringSubmatch(line)
+		if mode == nil || len(cells) == 0 {
+			continue
+		}
+		row := explainerRow{mode: mode[1]}
+		for _, c := range cells {
+			row.cells = append(row.cells, c[1])
+		}
+		if len(row.cells) != len(out.values) {
+			t.Fatalf("the %s row has %d figures and the table has %d columns",
+				row.mode, len(row.cells), len(out.values))
+		}
+		out.rows = append(out.rows, row)
+	}
+	return out
 }

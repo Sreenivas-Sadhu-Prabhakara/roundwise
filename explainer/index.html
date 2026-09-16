@@ -128,7 +128,7 @@ between: the one nearer zero and the one further from it. Every mode is a rule
 for picking one of the two, and this is the whole of each rule:</p>
 
 <table data-prov="default">
-  <tr><th>Mode</th><th>The rule</th><th class="n">0.0125</th><th class="n">0.0250</th><th class="n">-0.0150</th></tr>
+  <tr><th>Mode</th><th>The rule</th><th class="n">0.0150</th><th class="n">0.0250</th><th class="n">-0.0150</th></tr>
   <tr><td><code>half_up</code></td><td>a tie goes away from zero</td><td class="n">0.02</td><td class="n">0.03</td><td class="n">-0.02</td></tr>
   <tr><td><code>half_down</code></td><td>a tie goes toward zero</td><td class="n">0.01</td><td class="n">0.02</td><td class="n">-0.01</td></tr>
   <tr><td><code>half_even</code></td><td>a tie goes to the even neighbour</td><td class="n">0.02</td><td class="n">0.02</td><td class="n">-0.02</td></tr>
@@ -233,6 +233,16 @@ seen from these rows at all.</p>
   </tr>
 </table>
 
+<p>Those five rows are one per dimension, and they are not a menu. Each is what
+is left of that dimension on its own, and taking one value from each row gives a
+policy this file may have refuted. Here the two happen to match: the
+<span data-prov="own" data-repro="replay:DEMO-0001:combinations">8</span>
+policies the rows imply are exactly the eight that survived, and the report says
+so in as many words. Where they do not match — and on a real settlement file they
+usually do not — it prints how many policies the rows imply and how many of those
+the figures refuted, rather than leaving the reader to multiply and adopt one of
+them. The survivors are the answer; the rows are five views of it.</p>
+
 <p>Take the quantum. The report anchors its refutations at the row that did the
 work: finding
 <span data-prov="own" data-repro="run:DEMO-0001:f19:row">2</span> of this run is
@@ -243,19 +253,33 @@ computes <span data-prov="own">52.50</span>. That is a fact about the file, and
 you can check it by hand from the four numbers on that row.</p>
 
 <h3>One question settles the rest</h3>
-<p>The mode is still one of four. Rather than guess, ask. This is a document
-this program worked out the answer to under each of the remaining values, and
-they differ:</p>
+<p>The mode is still one of four. Rather than guess, ask. This is a document this
+program replayed under every one of the eight candidates still standing, and what
+they make of it is not the same:</p>
 
 <pre data-prov="own">doc,line,qty,unit_price,discount,tax,their_net,their_tax,their_gross
-<span data-repro="replay:DEMO-0001:dim:mode:witness">WITNESS,1,1,0.005,0,0,,,</span>
+<span data-repro="replay:DEMO-0001:dim:mode:witness">WITNESS,1,1,0.005,0,0,,,
+WITNESS,2,1,0.015,0,0,,,
+WITNESS,3,1,0.005,0,0,,,</span>
 WITNESS,total,,,,,,,</pre>
 
-<p>Send that row to the counterparty and ask what they make of
-<span data-prov="own" data-repro="replay:DEMO-0001:dim:mode:ask">line 1's their_net</span>.
-Under <code>half_up</code> it is <span data-prov="own">0.01</span>; under
-<code>half_down</code> it is <span data-prov="own">0.00</span>. One answer, and
-the mode is halved.</p>
+<p>Send those rows to the counterparty and ask what they make of
+<span data-prov="own" data-repro="replay:DEMO-0001:dim:mode:ask">the total row's their_net</span>.
+The answer key is the whole surviving set, replayed:
+<span data-prov="own" data-repro="replay:DEMO-0001:dim:mode:answers">0.01 means half_down; 0.02 means half_even; 0.03 means half_odd; 0.04 means half_up</span>.
+Any other figure refutes all eight. One answer, and the mode is settled.</p>
+
+<p>That the key covers all eight is the point, and it is why this program says
+<em>would
+<span data-prov="own" data-repro="replay:DEMO-0001:dim:mode:verb">settle</span>
+the rounding mode</em> here rather than always. A question earns that word only
+when every answer to it leaves exactly one value standing. Where two of the
+values left agree on every figure a probe can produce — <code>ceiling</code> and
+<code>away_from_zero</code> do, on anything above zero — no one question can
+separate them, and the report says the document would NARROW the dimension and
+prints what each answer would leave. Asking a question whose answer settles
+nothing, and calling the result settled, is how a policy nobody's figures support
+gets adopted.</p>
 
 <p>Where no such document exists, the program says so as
 <em>"this search did not find one"</em> and not as <em>"none exists"</em>: it
@@ -354,7 +378,7 @@ narrowing.</p>
 
 <h3>The rule book, which is also yours</h3>
 <p>What a report is allowed to say is
-<span data-prov="default" data-repro="rules:total">31</span> rows in another
+<span data-prov="default" data-repro="rules:total">32</span> rows in another
 editable table. Each one carries a severity, an explanation, and a sentence
 saying what a finding of that kind does <em>not</em> settle — and that sentence
 travels with the finding into the report and into the terminal. Switch a rule
@@ -416,6 +440,7 @@ run says and never what an old one said.</p>
 <li>It replays your rows under a finite catalogue of policies, and a counterparty doing something outside that catalogue — a minimum charge, a tier, a proration, a per-jurisdiction tax rounding, a currency conversion, a coarser step — cannot be matched by it</li>
 <li>On a real settlement file that is the ordinary outcome rather than the exception, so the nearest candidate and the shape of its error are what you will usually get</li>
 <li>What survives is almost never one policy: it is a set, and picking a member of that set breaks the first time a figure lands on a boundary where the members differ</li>
+<li>What the report prints per dimension is a marginal and not a menu: the values left in one dimension do not combine freely with the values left in another, and the line that says how many of the implied combinations your figures refuted is the one to read before picking any of them</li>
 <li>Two rounding modes that differ only on an exact tie will not separate on figures that never land on one, and a file of any size can leave several of them standing together</li>
 <li>The rounding mode and the step are the easy half and a spreadsheet full of ROUND columns will pin them down too; what it cannot do is the stage and the residual allocation, because each answer to those is a different model</li>
 <li>It says nothing about what any accounting system will do with a file, because it replays arithmetic and cannot see their software</li>
