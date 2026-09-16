@@ -3,58 +3,68 @@ package domain
 import "context"
 
 // Store is everything this app needs from persistence, declared here and
-// implemented in backend/store. The dependency points inward: this package
-// never sees the implementation, so the calculation above can be tested with no
-// database at all.
+// implemented in backend/store. The dependency points inward: this package never
+// sees the implementation, so the reader and the replay above can be tested with
+// no database at all.
 //
 // Every method takes a context and a profile id first. The profile id is always
-// passed, even though a shop runs one, because every query filters on it and
-// every foreign key is composite on it -- a single-column reference to a parent
-// row does not enforce tenancy, and a schema that can be wrong about which
-// shop's data it returned is a schema worth not having.
+// passed, even though one person runs this on one machine, because every query
+// filters on it and every foreign key is composite on it -- a single-column
+// reference to a parent row does not enforce tenancy, and a schema that can be
+// wrong about whose data it returned is a schema worth not having.
 //
 // A row belonging to another profile comes back as ErrNotFound, never as a
 // permission error: the caller must not be able to tell the two apart.
 //
-// Any write through this interface sets the row's source to 'user' and leaves
-// it there. There is no method that sets a row back to 'seed'.
+// Any write through this interface sets the row's source to 'user' and leaves it
+// there. There is no method that sets a row back to 'seed'.
 type Store interface {
-	// ListRates returns the rate card, ordered by code. Retired rows are
-	// included only when includeInactive is true.
-	ListRates(ctx context.Context, profileID int64, includeInactive bool) ([]Rate, error)
+	// ListCatalogue returns the policy catalogue, ordered by dimension then by
+	// the order the catalogue gives its values. Retired values are included only
+	// when includeRetired is true.
+	ListCatalogue(ctx context.Context, profileID int64, includeRetired bool) ([]CatalogueValue, error)
 
-	// GetRate returns one rate by its code, retired or not.
-	GetRate(ctx context.Context, profileID int64, code string) (Rate, error)
+	// SetCatalogueActive retires or restores one catalogue value and marks the
+	// row as the user's. Retiring is how a value is taken out of the search:
+	// deleting it would only invite the next reference seed to put it back.
+	SetCatalogueActive(ctx context.Context, profileID int64, dimension, code string, active bool) (CatalogueValue, error)
 
-	// UpdateRate replaces the editable fields of one rate and marks the row as
-	// the user's.
-	UpdateRate(ctx context.Context, profileID int64, code string, in RateUpdate) (Rate, error)
+	// ListRules returns the rule book, ordered by code. Retired rules are
+	// included only when includeRetired is true.
+	ListRules(ctx context.Context, profileID int64, includeRetired bool) ([]Rule, error)
 
-	// SetRateActive retires or restores one rate and marks the row as the
-	// user's. Retiring is how a reference row is removed from use: deleting it
-	// would only invite the next reference seed to put it back.
-	SetRateActive(ctx context.Context, profileID int64, code string, active bool) (Rate, error)
+	// GetRule returns one rule by its code, retired or not.
+	GetRule(ctx context.Context, profileID int64, code string) (Rule, error)
 
-	// ListSettings returns the pricing settings, ordered by key.
+	// UpdateRule replaces the editable fields of one rule and marks the row as
+	// the user's, permanently.
+	UpdateRule(ctx context.Context, profileID int64, code string, in RuleUpdate) (Rule, error)
+
+	// SetRuleActive retires or restores one rule and marks the row as the
+	// user's.
+	SetRuleActive(ctx context.Context, profileID int64, code string, active bool) (Rule, error)
+
+	// ListSettings returns the replay's operational settings, ordered by key.
 	ListSettings(ctx context.Context, profileID int64) ([]Setting, error)
 
 	// UpdateSetting replaces one setting's value and marks the row as the
 	// user's.
 	UpdateSetting(ctx context.Context, profileID int64, key string, valueInt int64) (Setting, error)
 
-	// ListJobs returns saved jobs, newest first, without their lines.
-	ListJobs(ctx context.Context, profileID int64, limit int) ([]Job, error)
+	// ListRuns returns saved runs, newest first, without their findings.
+	ListRuns(ctx context.Context, profileID int64, limit int) ([]Run, error)
 
-	// GetJob returns one saved job with its lines.
-	GetJob(ctx context.Context, profileID int64, id int64) (Job, error)
+	// GetRun returns one saved run with its findings.
+	GetRun(ctx context.Context, profileID int64, id int64) (Run, error)
 
-	// CreateJob saves a job together with the quote it was priced at. The quote
-	// is passed in rather than recomputed here: the figures a customer was given
-	// are a snapshot, and recomputing them on read would let an edit to the rate
-	// card silently change a price that has already been quoted.
-	CreateJob(ctx context.Context, profileID int64, in JobInput, quote Quote) (Job, error)
+	// CreateRun saves a run together with the findings it was produced with. The
+	// findings are passed in rather than recomputed here: a saved run is a
+	// snapshot of what the rule book and the catalogue said on the day, and
+	// recomputing it on read would let an edit to either silently rewrite a
+	// report somebody has already acted on.
+	CreateRun(ctx context.Context, profileID int64, in RunInput, report Report) (Run, error)
 }
 
-// DefaultProfileID is the profile a single-shop install uses. Migration 0001
+// DefaultProfileID is the profile a single-machine install uses. Migration 0001
 // creates it.
 const DefaultProfileID int64 = 1

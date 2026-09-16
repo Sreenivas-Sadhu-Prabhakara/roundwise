@@ -213,98 +213,143 @@ var _ domain.Store = (*SQLite)(nil)
 // maxListLimit caps any list query, so a client cannot ask for the whole table.
 const maxListLimit = 500
 
-const rateColumns = `id, code, label, unit, rate_paise, min_qty_milli, step_qty_milli,
-	                 max_qty_milli, active, source, updated_at`
+const catalogueColumns = `id, dimension, code, label, ordinal, definition, active, source`
 
-// ListRates returns the rate card ordered by code.
-func (s *SQLite) ListRates(ctx context.Context, profileID int64, includeInactive bool) ([]domain.Rate, error) {
+// ListCatalogue returns the policy catalogue, ordered by dimension and then by
+// the order the catalogue itself gives its values.
+func (s *SQLite) ListCatalogue(ctx context.Context, profileID int64, includeRetired bool) ([]domain.CatalogueValue, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT `+rateColumns+`
-		  FROM rate_card
+		SELECT `+catalogueColumns+`
+		  FROM policy_dimension_value
 		 WHERE profile_id = ?
 		   AND (active = 1 OR ? = 1)
-		 ORDER BY code`, profileID, includeInactive)
+		 ORDER BY dimension, ordinal, code`, profileID, includeRetired)
 	if err != nil {
-		return nil, fmt.Errorf("list rates: %w", err)
+		return nil, fmt.Errorf("list catalogue: %w", err)
 	}
 	defer rows.Close()
 
-	out := []domain.Rate{}
+	out := []domain.CatalogueValue{}
 	for rows.Next() {
-		r, err := scanRate(rows)
+		v, err := scanCatalogueValue(rows)
 		if err != nil {
-			return nil, fmt.Errorf("list rates: %w", err)
+			return nil, fmt.Errorf("list catalogue: %w", err)
 		}
-		out = append(out, r)
+		out = append(out, v)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list rates: %w", err)
+		return nil, fmt.Errorf("list catalogue: %w", err)
 	}
 	return out, nil
 }
 
-// GetRate returns one rate by code, retired or not.
-func (s *SQLite) GetRate(ctx context.Context, profileID int64, code string) (domain.Rate, error) {
+// SetCatalogueActive retires or restores one catalogue value. It sets
+// source = 'user', which takes the row out of the reference seed's reach for
+// good: retiring a rounding mode is somebody's decision about their own
+// counterparty, and the next version must not quietly switch it back on.
+func (s *SQLite) SetCatalogueActive(ctx context.Context, profileID int64, dimension, code string, active bool) (domain.CatalogueValue, error) {
 	row := s.db.QueryRowContext(ctx, `
-		SELECT `+rateColumns+`
-		  FROM rate_card
+		UPDATE policy_dimension_value
+		   SET active     = ?,
+		       source     = 'user',
+		       updated_at = ?
+		 WHERE profile_id = ? AND dimension = ? AND code = ?
+		RETURNING `+catalogueColumns, active, nowTimestamp(), profileID, dimension, code)
+	v, err := scanCatalogueValue(row)
+	if err != nil {
+		return domain.CatalogueValue{}, wrapNotFound("set catalogue value active", err)
+	}
+	return v, nil
+}
+
+const ruleColumns = `id, code, title, tier, explanation, leaves_open, active, source, updated_at`
+
+// ListRules returns the rule book ordered by code.
+func (s *SQLite) ListRules(ctx context.Context, profileID int64, includeRetired bool) ([]domain.Rule, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+ruleColumns+`
+		  FROM replay_rule
+		 WHERE profile_id = ?
+		   AND (active = 1 OR ? = 1)
+		 ORDER BY code`, profileID, includeRetired)
+	if err != nil {
+		return nil, fmt.Errorf("list rules: %w", err)
+	}
+	defer rows.Close()
+
+	out := []domain.Rule{}
+	for rows.Next() {
+		r, err := scanRule(rows)
+		if err != nil {
+			return nil, fmt.Errorf("list rules: %w", err)
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list rules: %w", err)
+	}
+	return out, nil
+}
+
+// GetRule returns one rule by code, retired or not.
+func (s *SQLite) GetRule(ctx context.Context, profileID int64, code string) (domain.Rule, error) {
+	row := s.db.QueryRowContext(ctx, `
+		SELECT `+ruleColumns+`
+		  FROM replay_rule
 		 WHERE profile_id = ? AND code = ?`, profileID, code)
-	r, err := scanRate(row)
+	r, err := scanRule(row)
 	if err != nil {
-		return domain.Rate{}, wrapNotFound("get rate", err)
+		return domain.Rule{}, wrapNotFound("get rule", err)
 	}
 	return r, nil
 }
 
-// UpdateRate replaces the editable fields of one rate. It sets source = 'user',
+// UpdateRule replaces the editable fields of one rule. It sets source = 'user',
 // which takes the row out of the reference seed's reach for good.
-func (s *SQLite) UpdateRate(ctx context.Context, profileID int64, code string, in domain.RateUpdate) (domain.Rate, error) {
+func (s *SQLite) UpdateRule(ctx context.Context, profileID int64, code string, in domain.RuleUpdate) (domain.Rule, error) {
 	row := s.db.QueryRowContext(ctx, `
-		UPDATE rate_card
-		   SET label          = ?,
-		       unit           = ?,
-		       rate_paise     = ?,
-		       min_qty_milli  = ?,
-		       step_qty_milli = ?,
-		       max_qty_milli  = ?,
-		       source         = 'user',
-		       updated_at     = ?
+		UPDATE replay_rule
+		   SET title       = ?,
+		       tier        = ?,
+		       explanation = ?,
+		       leaves_open = ?,
+		       source      = 'user',
+		       updated_at  = ?
 		 WHERE profile_id = ? AND code = ?
-		RETURNING `+rateColumns,
-		in.Label, in.Unit, in.RatePaise, in.MinQtyMilli, in.StepQtyMilli, in.MaxQtyMilli,
+		RETURNING `+ruleColumns,
+		in.Title, int64(in.Tier), in.Explanation, in.LeavesOpen,
 		nowTimestamp(), profileID, code)
-	r, err := scanRate(row)
+	r, err := scanRule(row)
 	if err != nil {
-		return domain.Rate{}, wrapNotFound("update rate", err)
+		return domain.Rule{}, wrapNotFound("update rule", err)
 	}
 	return r, nil
 }
 
-// SetRateActive retires or restores one rate. It also sets source = 'user': a
-// retirement is the shopkeeper's decision, and the next reference seed must not
-// undo it.
-func (s *SQLite) SetRateActive(ctx context.Context, profileID int64, code string, active bool) (domain.Rate, error) {
+// SetRuleActive retires or restores one rule, and marks the row as the user's
+// for the same reason SetCatalogueActive does.
+func (s *SQLite) SetRuleActive(ctx context.Context, profileID int64, code string, active bool) (domain.Rule, error) {
 	row := s.db.QueryRowContext(ctx, `
-		UPDATE rate_card
+		UPDATE replay_rule
 		   SET active     = ?,
 		       source     = 'user',
 		       updated_at = ?
 		 WHERE profile_id = ? AND code = ?
-		RETURNING `+rateColumns, active, nowTimestamp(), profileID, code)
-	r, err := scanRate(row)
+		RETURNING `+ruleColumns, active, nowTimestamp(), profileID, code)
+	r, err := scanRule(row)
 	if err != nil {
-		return domain.Rate{}, wrapNotFound("set rate active", err)
+		return domain.Rule{}, wrapNotFound("set rule active", err)
 	}
 	return r, nil
 }
 
 const settingColumns = `id, setting_key, label, unit, value_int, source, updated_at`
 
-// ListSettings returns the pricing settings ordered by key.
+// ListSettings returns the replay's settings ordered by key.
 func (s *SQLite) ListSettings(ctx context.Context, profileID int64) ([]domain.Setting, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+settingColumns+`
-		  FROM pricing_setting
+		  FROM replay_setting
 		 WHERE profile_id = ?
 		 ORDER BY setting_key`, profileID)
 	if err != nil {
@@ -329,7 +374,7 @@ func (s *SQLite) ListSettings(ctx context.Context, profileID int64) ([]domain.Se
 // UpdateSetting replaces one setting's value and marks it as the user's.
 func (s *SQLite) UpdateSetting(ctx context.Context, profileID int64, key string, valueInt int64) (domain.Setting, error) {
 	row := s.db.QueryRowContext(ctx, `
-		UPDATE pricing_setting
+		UPDATE replay_setting
 		   SET value_int  = ?,
 		       source     = 'user',
 		       updated_at = ?
@@ -342,146 +387,140 @@ func (s *SQLite) UpdateSetting(ctx context.Context, profileID int64, key string,
 	return st, nil
 }
 
-const jobColumns = `id, reference, title, customer, job_date, valid_until, notes,
-	                subtotal_paise, minimum_charge_paise, minimum_applied, total_paise,
-	                source, created_at`
+const runColumns = `id, reference, title, filename, run_date, source_text,
+	                row_count, finding_count, source`
 
-// ListJobs returns saved jobs, newest first, without their lines.
-func (s *SQLite) ListJobs(ctx context.Context, profileID int64, limit int) ([]domain.Job, error) {
+// ListRuns returns saved runs, newest first, without their findings.
+func (s *SQLite) ListRuns(ctx context.Context, profileID int64, limit int) ([]domain.Run, error) {
 	if limit <= 0 || limit > maxListLimit {
 		limit = maxListLimit
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT `+jobColumns+`
-		  FROM jobs
+		SELECT `+runColumns+`
+		  FROM replay_run
 		 WHERE profile_id = ?
-		 ORDER BY job_date DESC, id DESC
+		 ORDER BY run_date DESC, id DESC
 		 LIMIT ?`, profileID, limit)
 	if err != nil {
-		return nil, fmt.Errorf("list jobs: %w", err)
+		return nil, fmt.Errorf("list runs: %w", err)
 	}
 	defer rows.Close()
 
-	out := []domain.Job{}
+	out := []domain.Run{}
 	for rows.Next() {
-		j, err := scanJob(rows)
+		r, err := scanRun(rows)
 		if err != nil {
-			return nil, fmt.Errorf("list jobs: %w", err)
+			return nil, fmt.Errorf("list runs: %w", err)
 		}
-		out = append(out, j)
+		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list jobs: %w", err)
+		return nil, fmt.Errorf("list runs: %w", err)
 	}
 	return out, nil
 }
 
-// GetJob returns one saved job with its lines.
-func (s *SQLite) GetJob(ctx context.Context, profileID int64, id int64) (domain.Job, error) {
+// GetRun returns one saved run with its findings.
+func (s *SQLite) GetRun(ctx context.Context, profileID int64, id int64) (domain.Run, error) {
 	row := s.db.QueryRowContext(ctx, `
-		SELECT `+jobColumns+`
-		  FROM jobs
+		SELECT `+runColumns+`
+		  FROM replay_run
 		 WHERE profile_id = ? AND id = ?`, profileID, id)
-	job, err := scanJob(row)
+	r, err := scanRun(row)
 	if err != nil {
-		return domain.Job{}, wrapNotFound("get job", err)
+		return domain.Run{}, wrapNotFound("get run", err)
 	}
 
-	lines, err := s.jobLines(ctx, profileID, id)
+	findings, err := s.runFindings(ctx, profileID, id)
 	if err != nil {
-		return domain.Job{}, err
+		return domain.Run{}, err
 	}
-	job.Lines = lines
-	return job, nil
+	r.Findings = findings
+	return r, nil
 }
 
-func (s *SQLite) jobLines(ctx context.Context, profileID, jobID int64) ([]domain.JobLine, error) {
+func (s *SQLite) runFindings(ctx context.Context, profileID, runID int64) ([]domain.Finding, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT line_no, rate_code, description, unit, quantity_milli, billed_quantity_milli,
-		       unit_rate_paise, amount_paise, minimum_applied, rounded_up_to_step, clamped_at_maximum
-		  FROM job_lines
-		 WHERE profile_id = ? AND job_id = ?
-		 ORDER BY line_no`, profileID, jobID)
+		SELECT finding_no, rule_code, row_no, doc_ref, line_label, field, tier,
+		       excerpt, detail, rule_title, explanation, leaves_open
+		  FROM replay_finding
+		 WHERE profile_id = ? AND run_id = ?
+		 ORDER BY finding_no`, profileID, runID)
 	if err != nil {
-		return nil, fmt.Errorf("get job lines: %w", err)
+		return nil, fmt.Errorf("get findings: %w", err)
 	}
 	defer rows.Close()
 
-	out := []domain.JobLine{}
+	out := []domain.Finding{}
 	for rows.Next() {
-		var l domain.JobLine
-		if err := rows.Scan(&l.LineNo, &l.RateCode, &l.Description, &l.Unit, &l.QuantityMilli,
-			&l.BilledQuantityMilli, &l.UnitRatePaise, &l.AmountPaise,
-			&l.MinimumApplied, &l.RoundedUpToStep, &l.ClampedAtMaximum); err != nil {
-			return nil, fmt.Errorf("get job lines: %w", err)
+		var (
+			f    domain.Finding
+			tier int64
+		)
+		if err := rows.Scan(&f.FindingNo, &f.RuleCode, &f.Row, &f.Doc, &f.Line, &f.Field, &tier,
+			&f.Excerpt, &f.Detail, &f.RuleTitle, &f.Explanation, &f.LeavesOpen); err != nil {
+			return nil, fmt.Errorf("get findings: %w", err)
 		}
-		out = append(out, l)
+		f.Tier = domain.Tier(tier)
+		out = append(out, f)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("get job lines: %w", err)
+		return nil, fmt.Errorf("get findings: %w", err)
 	}
 	return out, nil
 }
 
-// CreateJob saves a job and the quote it was priced at, in one transaction.
+// CreateRun saves a run and its findings, in one transaction.
 //
-// The figures come from the quote the caller computed, not from a second
-// calculation in here: the price a customer was given is a snapshot, and there
-// must be exactly one place it is derived.
-func (s *SQLite) CreateJob(ctx context.Context, profileID int64, in domain.JobInput, quote domain.Quote) (domain.Job, error) {
-	if !quote.OK {
-		return domain.Job{}, fmt.Errorf("refusing to save a job with no price: %s", quote.Note)
+// The findings come from the report the caller produced, not from a second
+// replay in here: what a report said on the day is a snapshot, and there must be
+// exactly one place it is derived.
+func (s *SQLite) CreateRun(ctx context.Context, profileID int64, in domain.RunInput, report domain.Report) (domain.Run, error) {
+	if report.TooLarge {
+		return domain.Run{}, errors.New("refusing to save a report of a file that was never read")
 	}
-	for _, line := range quote.Lines {
-		if line.NotBillable {
-			return domain.Job{}, fmt.Errorf("refusing to save a job with an unbillable line (%s)", line.RateCode)
-		}
+	if report.Truncated {
+		return domain.Run{}, fmt.Errorf("refusing to save a report that stops at %d findings: it is not the whole list", report.TruncatedAt)
 	}
 
-	var job domain.Job
+	var saved domain.Run
 	err := withTx(ctx, s.db, func(tx *sql.Tx) error {
 		row := tx.QueryRowContext(ctx, `
-			INSERT INTO jobs (profile_id, reference, title, customer, job_date, valid_until, notes,
-			                  subtotal_paise, minimum_charge_paise, minimum_applied, total_paise, source)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'user')
-			RETURNING `+jobColumns,
-			profileID, in.Reference, in.Title, in.Customer, in.JobDate.String(), quote.ValidUntil.String(),
-			in.Notes, quote.SubtotalPaise, quote.MinimumChargePaise, quote.MinimumApplied, quote.TotalPaise)
-		saved, err := scanJob(row)
+			INSERT INTO replay_run (profile_id, reference, title, filename, run_date, source_text,
+			                        row_count, finding_count, source)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'user')
+			RETURNING `+runColumns,
+			profileID, in.Reference, in.Title, in.Filename, in.RunDate.String(), in.Source,
+			report.RowCount, len(report.Findings))
+		r, err := scanRun(row)
 		if err != nil {
 			return err
 		}
 
-		for _, line := range quote.Lines {
+		for _, f := range report.Findings {
 			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO job_lines (profile_id, job_id, line_no, rate_code, description, unit,
-				                       quantity_milli, billed_quantity_milli, unit_rate_paise, amount_paise,
-				                       minimum_applied, rounded_up_to_step, clamped_at_maximum)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				profileID, saved.ID, line.LineNo, line.RateCode, line.Description, line.Unit,
-				line.QuantityMilli, line.BilledQuantityMilli, line.UnitRatePaise, line.AmountPaise,
-				line.MinimumApplied, line.RoundedUpToStep, line.ClampedAtMaximum); err != nil {
+				INSERT INTO replay_finding (profile_id, run_id, finding_no, rule_code, row_no,
+				                            doc_ref, line_label, field, tier,
+				                            excerpt, detail, rule_title, explanation, leaves_open)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				profileID, r.ID, f.FindingNo, f.RuleCode, f.Row,
+				f.Doc, f.Line, f.Field, int64(f.Tier),
+				f.Excerpt, f.Detail, f.RuleTitle, f.Explanation, f.LeavesOpen); err != nil {
 				return err
 			}
-			saved.Lines = append(saved.Lines, domain.JobLine{
-				LineNo: line.LineNo, RateCode: line.RateCode, Description: line.Description,
-				Unit: line.Unit, QuantityMilli: line.QuantityMilli,
-				BilledQuantityMilli: line.BilledQuantityMilli, UnitRatePaise: line.UnitRatePaise,
-				AmountPaise: line.AmountPaise, MinimumApplied: line.MinimumApplied,
-				RoundedUpToStep: line.RoundedUpToStep, ClampedAtMaximum: line.ClampedAtMaximum,
-			})
+			r.Findings = append(r.Findings, f)
 		}
 
-		job = saved
+		saved = r
 		return nil
 	})
 	if err != nil {
 		if isUniqueViolation(err) {
-			return domain.Job{}, fmt.Errorf("create job %q: %w", in.Reference, domain.ErrDuplicate)
+			return domain.Run{}, fmt.Errorf("save run %q: %w", in.Reference, domain.ErrDuplicate)
 		}
-		return domain.Job{}, fmt.Errorf("create job: %w", err)
+		return domain.Run{}, fmt.Errorf("save run: %w", err)
 	}
-	return job, nil
+	return saved, nil
 }
 
 // withTx runs fn inside one transaction and rolls back on any error or panic.
@@ -515,24 +554,47 @@ func withTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) (err error)
 
 // rowScanner is satisfied by both *sql.Row and *sql.Rows, so one scan helper
 // serves the single-row and the many-row queries.
+
+// rowScanner is satisfied by both *sql.Row and *sql.Rows, so one scan helper
+// serves the single-row and the many-row queries.
 type rowScanner interface {
 	Scan(dest ...any) error
 }
 
-func scanRate(row rowScanner) (domain.Rate, error) {
+func scanCatalogueValue(row rowScanner) (domain.CatalogueValue, error) {
 	var (
-		r         domain.Rate
+		v      domain.CatalogueValue
+		source string
+	)
+	err := row.Scan(&v.ID, &v.Dimension, &v.Code, &v.Label, &v.Ordinal, &v.Definition,
+		&v.Active, &source)
+	if err != nil {
+		return domain.CatalogueValue{}, err
+	}
+	v.Source = domain.Source(source)
+	return v, nil
+}
+
+func scanRule(row rowScanner) (domain.Rule, error) {
+	var (
+		r         domain.Rule
+		tier      int64
 		source    string
 		updatedAt string
 	)
-	err := row.Scan(&r.ID, &r.Code, &r.Label, &r.Unit, &r.RatePaise, &r.MinQtyMilli,
-		&r.StepQtyMilli, &r.MaxQtyMilli, &r.Active, &source, &updatedAt)
+	err := row.Scan(&r.ID, &r.Code, &r.Title, &tier, &r.Explanation, &r.LeavesOpen,
+		&r.Active, &source, &updatedAt)
 	if err != nil {
-		return domain.Rate{}, err
+		return domain.Rule{}, err
 	}
+	// A tier outside the four-way scale is carried through as it stands rather
+	// than clamped. The interface renders it as "outside the four-way scale",
+	// which is true; clamping it to 4 would present somebody's typo as a
+	// severity this app assigned.
+	r.Tier = domain.Tier(tier)
 	r.Source = domain.Source(source)
 	if r.UpdatedAt, err = parseTimestamp(updatedAt); err != nil {
-		return domain.Rate{}, err
+		return domain.Rule{}, err
 	}
 	return r, nil
 }
@@ -554,34 +616,26 @@ func scanSetting(row rowScanner) (domain.Setting, error) {
 	return st, nil
 }
 
-func scanJob(row rowScanner) (domain.Job, error) {
+func scanRun(row rowScanner) (domain.Run, error) {
 	var (
-		j                   domain.Job
-		source              string
-		jobDate, validUntil string
-		createdAt           string
+		r       domain.Run
+		runDate string
+		source  string
 	)
-	err := row.Scan(&j.ID, &j.Reference, &j.Title, &j.Customer, &jobDate, &validUntil, &j.Notes,
-		&j.SubtotalPaise, &j.MinimumChargePaise, &j.MinimumApplied, &j.TotalPaise,
-		&source, &createdAt)
+	err := row.Scan(&r.ID, &r.Reference, &r.Title, &r.Filename, &runDate, &r.Source,
+		&r.RowCount, &r.FindingCount, &source)
 	if err != nil {
-		return domain.Job{}, err
+		return domain.Run{}, err
 	}
-	j.Source = domain.Source(source)
+	r.Provenance = domain.Source(source)
 	// The column is TEXT with a GLOB shape check, so a stored date is parsed
 	// back through the same strict parser the API boundary uses. A date that
-	// does not parse is an error, not a zero date: a job dated 0001-01-01
+	// does not parse is an error, not a zero date: a run dated 0001-01-01
 	// because the text was unreadable is a wrong figure shown as a fact.
-	if j.JobDate, err = domain.ParseDate(jobDate); err != nil {
-		return domain.Job{}, fmt.Errorf("stored job_date: %w", err)
+	if r.RunDate, err = domain.ParseDate(runDate); err != nil {
+		return domain.Run{}, fmt.Errorf("stored run_date: %w", err)
 	}
-	if j.ValidUntil, err = domain.ParseDate(validUntil); err != nil {
-		return domain.Job{}, fmt.Errorf("stored valid_until: %w", err)
-	}
-	if j.CreatedAt, err = parseTimestamp(createdAt); err != nil {
-		return domain.Job{}, err
-	}
-	return j, nil
+	return r, nil
 }
 
 // wrapNotFound turns "no rows" into the domain's not-found sentinel. A row that
@@ -613,4 +667,5 @@ func isUniqueViolation(err error) bool {
 	}
 	code := sqlErr.Code()
 	return code == sqliteConstraintUnique || code == sqliteConstraintPrimaryKey
+
 }

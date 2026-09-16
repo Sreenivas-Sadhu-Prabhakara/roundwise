@@ -13,8 +13,10 @@ import (
 )
 
 // maxRequestBytes caps a request body. A client that sends more gets a 400
-// rather than a server that reads until it runs out of memory.
-const maxRequestBytes = 1 << 20
+// rather than a server that reads until it runs out of memory. It is larger
+// than the per-field cap in handlers.go because a request carrying a whole
+// settlement file also carries its JSON escaping.
+const maxRequestBytes = 8 << 20
 
 // Server holds the HTTP handlers. It knows the store only through the interface
 // the domain declared.
@@ -53,16 +55,18 @@ func NewServer(store domain.Store, opts ...Option) http.Handler {
 
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/health", s.handleHealth)
-	api.HandleFunc("GET /api/rates", s.handleListRates)
-	api.HandleFunc("GET /api/rates/{code}", s.handleGetRate)
-	api.HandleFunc("PUT /api/rates/{code}", s.handleUpdateRate)
-	api.HandleFunc("PUT /api/rates/{code}/active", s.handleSetRateActive)
+	api.HandleFunc("GET /api/catalogue", s.handleListCatalogue)
+	api.HandleFunc("PUT /api/catalogue/{dimension}/{code}/active", s.handleSetCatalogueActive)
+	api.HandleFunc("GET /api/rules", s.handleListRules)
+	api.HandleFunc("GET /api/rules/{code}", s.handleGetRule)
+	api.HandleFunc("PUT /api/rules/{code}", s.handleUpdateRule)
+	api.HandleFunc("PUT /api/rules/{code}/active", s.handleSetRuleActive)
 	api.HandleFunc("GET /api/settings", s.handleListSettings)
 	api.HandleFunc("PUT /api/settings/{key}", s.handleUpdateSetting)
-	api.HandleFunc("POST /api/quotes/estimate", s.handleEstimate)
-	api.HandleFunc("GET /api/jobs", s.handleListJobs)
-	api.HandleFunc("POST /api/jobs", s.handleCreateJob)
-	api.HandleFunc("GET /api/jobs/{id}", s.handleGetJob)
+	api.HandleFunc("POST /api/replays", s.handleReplay)
+	api.HandleFunc("GET /api/runs", s.handleListRuns)
+	api.HandleFunc("POST /api/runs", s.handleCreateRun)
+	api.HandleFunc("GET /api/runs/{id}", s.handleGetRun)
 
 	// Everything under /api/ is answered in JSON, including the two failures
 	// net/http answers in plain text: an unknown path and a method that is not
@@ -174,7 +178,7 @@ func (s *Server) writeStoreError(w http.ResponseWriter, r *http.Request, op stri
 	case errors.Is(err, domain.ErrNotFound):
 		writeError(w, http.StatusNotFound, "request", "not found")
 	case errors.Is(err, domain.ErrDuplicate):
-		writeError(w, http.StatusConflict, "reference", "a job with this reference already exists")
+		writeError(w, http.StatusConflict, "reference", "a saved run with this reference already exists")
 	default:
 		s.logger.Error("store call failed", "op", op, "path", r.URL.Path, "err", err)
 		writeError(w, http.StatusInternalServerError, "request", "the request could not be completed")
@@ -186,7 +190,8 @@ func (s *Server) writeStoreError(w http.ResponseWriter, r *http.Request, op stri
 // decodeJSON reads exactly one JSON object into dst.
 //
 // Unknown fields are rejected rather than ignored: a client sending
-// "quantityMili" should be told it was misspelled, not quoted a price of zero.
+// "leavesOpen" as "leaves_open" should be told it was misspelled, rather than
+// have the sentence that says what is still undecided silently blanked.
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
 	dec := json.NewDecoder(r.Body)
@@ -201,7 +206,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 }
 
 // profileID reads the profile from the X-Profile-Id header, defaulting to the
-// single profile a one-shop install uses. Every store call takes it, and every
+// single profile a one-machine install uses. Every store call takes it, and every
 // query filters on it.
 func profileID(r *http.Request) (int64, error) {
 	raw := r.Header.Get("X-Profile-Id")

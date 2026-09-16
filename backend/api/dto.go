@@ -2,69 +2,106 @@
 // everything that arrives from a client, and the mapping from domain errors to
 // status codes.
 //
-// It depends on domain.Store, never on the concrete pgx type in backend/store.
+// It depends on domain.Store, never on the concrete SQLite type in
+// backend/store.
 package api
 
-import "github.com/Sreenivas-Sadhu-Prabhakara/roundwise/backend/domain"
+import (
+	"strconv"
 
-// rateDTO is one rate-card row on the wire.
+	"github.com/Sreenivas-Sadhu-Prabhakara/roundwise/backend/domain"
+)
+
+// catalogueValueDTO is one row of the policy catalogue on the wire.
 //
-// Source is on it deliberately. A screen that shows a reference-seeded figure
-// has to show whether it is still the shipped default or the shopkeeper's own
-// number, and it can only do that if the API says which.
-type rateDTO struct {
-	Code         string `json:"code"`
-	Label        string `json:"label"`
-	Unit         string `json:"unit"`
-	RatePaise    int64  `json:"ratePaise"`
-	RateDisplay  string `json:"rateDisplay"`
-	MinQtyMilli  int64  `json:"minQtyMilli"`
-	StepQtyMilli int64  `json:"stepQtyMilli"`
-	MaxQtyMilli  int64  `json:"maxQtyMilli"`
-	Active       bool   `json:"active"`
-	Source       string `json:"source"`
-	IsDefault    bool   `json:"isDefault"`
+// Source is on it deliberately. A screen that shows the catalogue has to show
+// whether a value is still in use because this app shipped it that way or
+// because somebody decided, and it can only do that if the API says which.
+type catalogueValueDTO struct {
+	Dimension      string `json:"dimension"`
+	DimensionLabel string `json:"dimensionLabel"`
+	Code           string `json:"code"`
+	Label          string `json:"label"`
+	Ordinal        int    `json:"ordinal"`
+	Definition     string `json:"definition"`
+	Active         bool   `json:"active"`
+	Source         string `json:"source"`
+	IsDefault      bool   `json:"isDefault"`
 }
 
-func rateToDTO(r domain.Rate) rateDTO {
-	return rateDTO{
-		Code: r.Code, Label: r.Label, Unit: r.Unit,
-		RatePaise: r.RatePaise, RateDisplay: domain.FormatINR(r.RatePaise),
-		MinQtyMilli: r.MinQtyMilli, StepQtyMilli: r.StepQtyMilli, MaxQtyMilli: r.MaxQtyMilli,
-		Active: r.Active, Source: string(r.Source), IsDefault: r.Source.IsDefault(),
+func catalogueValueToDTO(v domain.CatalogueValue) catalogueValueDTO {
+	return catalogueValueDTO{
+		Dimension: v.Dimension, DimensionLabel: domain.DimensionLabel(v.Dimension),
+		Code: v.Code, Label: v.Label, Ordinal: v.Ordinal, Definition: v.Definition,
+		Active: v.Active, Source: string(v.Source), IsDefault: v.Source.IsDefault(),
 	}
 }
 
-func ratesToDTO(rates []domain.Rate) []rateDTO {
-	out := make([]rateDTO, 0, len(rates))
-	for _, r := range rates {
-		out = append(out, rateToDTO(r))
+func catalogueToDTO(values []domain.CatalogueValue) []catalogueValueDTO {
+	out := make([]catalogueValueDTO, 0, len(values))
+	for _, v := range values {
+		out = append(out, catalogueValueToDTO(v))
 	}
 	return out
 }
 
-// rateUpdateRequest is the body of PUT /api/rates/{code}. Every field is
+// activeRequest is the body of both of the endpoints that retire or restore a
+// row. Retiring is how a row is taken out of use; there is no delete, because
+// the next reference seed would put a deleted row back.
+type activeRequest struct {
+	Active *bool `json:"active"`
+}
+
+// ruleDTO is one rule book row on the wire.
+type ruleDTO struct {
+	Code        string `json:"code"`
+	Title       string `json:"title"`
+	Tier        int    `json:"tier"`
+	TierLabel   string `json:"tierLabel"`
+	TierShort   string `json:"tierShort"`
+	TierKnown   bool   `json:"tierKnown"`
+	Explanation string `json:"explanation"`
+	LeavesOpen  string `json:"leavesOpen"`
+	Active      bool   `json:"active"`
+	Source      string `json:"source"`
+	IsDefault   bool   `json:"isDefault"`
+}
+
+func ruleToDTO(r domain.Rule) ruleDTO {
+	return ruleDTO{
+		Code: r.Code, Title: r.Title,
+		Tier: int(r.Tier), TierLabel: r.Tier.Label(), TierShort: r.Tier.Short(), TierKnown: r.Tier.Known(),
+		Explanation: r.Explanation, LeavesOpen: r.LeavesOpen, Active: r.Active,
+		Source: string(r.Source), IsDefault: r.Source.IsDefault(),
+	}
+}
+
+func rulesToDTO(rules []domain.Rule) []ruleDTO {
+	out := make([]ruleDTO, 0, len(rules))
+	for _, r := range rules {
+		out = append(out, ruleToDTO(r))
+	}
+	return out
+}
+
+// ruleUpdateRequest is the body of PUT /api/rules/{code}. Every field is
 // required: the whole row is replaced, so there is no partial update whose
 // omitted fields have to be guessed at.
-type rateUpdateRequest struct {
-	Label        *string `json:"label"`
-	Unit         *string `json:"unit"`
-	RatePaise    *int64  `json:"ratePaise"`
-	MinQtyMilli  *int64  `json:"minQtyMilli"`
-	StepQtyMilli *int64  `json:"stepQtyMilli"`
-	MaxQtyMilli  *int64  `json:"maxQtyMilli"`
+type ruleUpdateRequest struct {
+	Title       *string `json:"title"`
+	Tier        *int    `json:"tier"`
+	Explanation *string `json:"explanation"`
+	LeavesOpen  *string `json:"leavesOpen"`
 }
 
 // toDomain reports every missing field by name before any of them is read.
-func (r rateUpdateRequest) toDomain() (domain.RateUpdate, domain.FieldErrors) {
+func (r ruleUpdateRequest) toDomain() (domain.RuleUpdate, domain.FieldErrors) {
 	errs := domain.FieldErrors{}
 	required := map[string]bool{
-		"label":        r.Label != nil,
-		"unit":         r.Unit != nil,
-		"ratePaise":    r.RatePaise != nil,
-		"minQtyMilli":  r.MinQtyMilli != nil,
-		"stepQtyMilli": r.StepQtyMilli != nil,
-		"maxQtyMilli":  r.MaxQtyMilli != nil,
+		"title":       r.Title != nil,
+		"tier":        r.Tier != nil,
+		"explanation": r.Explanation != nil,
+		"leavesOpen":  r.LeavesOpen != nil,
 	}
 	for field, present := range required {
 		if !present {
@@ -72,19 +109,14 @@ func (r rateUpdateRequest) toDomain() (domain.RateUpdate, domain.FieldErrors) {
 		}
 	}
 	if !errs.OK() {
-		return domain.RateUpdate{}, errs
+		return domain.RuleUpdate{}, errs
 	}
-	return domain.RateUpdate{
-		Label: *r.Label, Unit: *r.Unit, RatePaise: *r.RatePaise,
-		MinQtyMilli: *r.MinQtyMilli, StepQtyMilli: *r.StepQtyMilli, MaxQtyMilli: *r.MaxQtyMilli,
+	return domain.RuleUpdate{
+		Title:       *r.Title,
+		Tier:        domain.Tier(*r.Tier),
+		Explanation: *r.Explanation,
+		LeavesOpen:  *r.LeavesOpen,
 	}, errs
-}
-
-// rateActiveRequest is the body of PUT /api/rates/{code}/active. Retiring a
-// rate is how a reference row is taken out of use; there is no delete, because
-// the next reference seed would put a deleted row back.
-type rateActiveRequest struct {
-	Active *bool `json:"active"`
 }
 
 type settingDTO struct {
@@ -115,189 +147,387 @@ type settingUpdateRequest struct {
 	ValueInt *int64 `json:"valueInt"`
 }
 
-// lineRequest is one requested line. The price is not in it: it comes from the
-// rate card, so a client cannot quote a rate the shop does not have.
-type lineRequest struct {
-	RateCode      string `json:"rateCode"`
-	Description   string `json:"description"`
-	QuantityMilli int64  `json:"quantityMilli"`
-}
-
-// estimateRequest is the body of POST /api/quotes/estimate: price a job without
-// saving it.
-type estimateRequest struct {
-	JobDate string        `json:"jobDate"`
-	Lines   []lineRequest `json:"lines"`
-}
-
-// createJobRequest is the body of POST /api/jobs.
-type createJobRequest struct {
-	Reference string        `json:"reference"`
-	Title     string        `json:"title"`
-	Customer  string        `json:"customer"`
-	JobDate   string        `json:"jobDate"`
-	Notes     string        `json:"notes"`
-	Lines     []lineRequest `json:"lines"`
-}
-
-// quoteLineDTO is one priced line.
+// findingDTO is one finding on the wire.
 //
-// The three adjustment flags and NotBillable are on the wire because a billed
-// quantity that differs from the requested one is a different figure, and the
-// screen has to be able to say which rule changed it.
-type quoteLineDTO struct {
-	LineNo              int    `json:"lineNo"`
-	RateCode            string `json:"rateCode"`
-	Label               string `json:"label"`
-	Description         string `json:"description"`
-	Unit                string `json:"unit"`
-	QuantityMilli       int64  `json:"quantityMilli"`
-	QuantityDisplay     string `json:"quantityDisplay"`
-	BilledQuantityMilli int64  `json:"billedQuantityMilli"`
-	BilledDisplay       string `json:"billedDisplay"`
-	UnitRatePaise       int64  `json:"unitRatePaise"`
-	UnitRateDisplay     string `json:"unitRateDisplay"`
-	AmountPaise         int64  `json:"amountPaise"`
-	AmountDisplay       string `json:"amountDisplay"`
-	MinimumApplied      bool   `json:"minimumApplied"`
-	RoundedUpToStep     bool   `json:"roundedUpToStep"`
-	ClampedAtMaximum    bool   `json:"clampedAtMaximum"`
-	NotBillable         bool   `json:"notBillable"`
+// RowDisplay is the row number rendered the way every screen and the command
+// line print it -- a dash where the finding is about the whole run rather than
+// about a row -- so a figure a reader compares across the two is formatted in
+// exactly one place.
+type findingDTO struct {
+	FindingNo   int    `json:"findingNo"`
+	RuleCode    string `json:"ruleCode"`
+	Row         int    `json:"row"`
+	RowDisplay  string `json:"rowDisplay"`
+	Doc         string `json:"doc"`
+	Line        string `json:"line"`
+	Field       string `json:"field"`
+	Where       string `json:"where"`
+	Tier        int    `json:"tier"`
+	TierLabel   string `json:"tierLabel"`
+	TierShort   string `json:"tierShort"`
+	Excerpt     string `json:"excerpt"`
+	Detail      string `json:"detail"`
+	RuleTitle   string `json:"ruleTitle"`
+	Explanation string `json:"explanation"`
+	LeavesOpen  string `json:"leavesOpen"`
 }
 
-// quoteDTO is a priced job.
-//
-// When ok is false there is no price: total is zero and note carries the
-// neutral wording the screen shows instead of a figure.
-type quoteDTO struct {
-	Lines                []quoteLineDTO `json:"lines"`
-	SubtotalPaise        int64          `json:"subtotalPaise"`
-	SubtotalDisplay      string         `json:"subtotalDisplay"`
-	MinimumChargePaise   int64          `json:"minimumChargePaise"`
-	MinimumChargeDisplay string         `json:"minimumChargeDisplay"`
-	MinimumApplied       bool           `json:"minimumApplied"`
-	TotalPaise           int64          `json:"totalPaise"`
-	TotalDisplay         string         `json:"totalDisplay"`
-	BillableLines        int            `json:"billableLines"`
-	ValidUntil           string         `json:"validUntil"`
-	OK                   bool           `json:"ok"`
-	Note                 string         `json:"note"`
-}
-
-func quoteToDTO(q domain.Quote) quoteDTO {
-	lines := make([]quoteLineDTO, 0, len(q.Lines))
-	for _, l := range q.Lines {
-		lines = append(lines, quoteLineDTO{
-			LineNo: l.LineNo, RateCode: l.RateCode, Label: l.Label, Description: l.Description,
-			Unit:            l.Unit,
-			QuantityMilli:   l.QuantityMilli,
-			QuantityDisplay: domain.FormatQuantity(l.QuantityMilli),
-
-			BilledQuantityMilli: l.BilledQuantityMilli,
-			BilledDisplay:       domain.FormatQuantity(l.BilledQuantityMilli),
-			UnitRatePaise:       l.UnitRatePaise,
-			UnitRateDisplay:     domain.FormatINR(l.UnitRatePaise),
-			AmountPaise:         l.AmountPaise,
-			AmountDisplay:       domain.FormatINR(l.AmountPaise),
-			MinimumApplied:      l.MinimumApplied,
-			RoundedUpToStep:     l.RoundedUpToStep,
-			ClampedAtMaximum:    l.ClampedAtMaximum,
-			NotBillable:         l.NotBillable,
-		})
+func findingToDTO(f domain.Finding) findingDTO {
+	row := "-"
+	if f.Row > 0 {
+		row = strconv.Itoa(f.Row)
 	}
-	return quoteDTO{
-		Lines:                lines,
-		SubtotalPaise:        q.SubtotalPaise,
-		SubtotalDisplay:      domain.FormatINR(q.SubtotalPaise),
-		MinimumChargePaise:   q.MinimumChargePaise,
-		MinimumChargeDisplay: domain.FormatINR(q.MinimumChargePaise),
-		MinimumApplied:       q.MinimumApplied,
-		TotalPaise:           q.TotalPaise,
-		TotalDisplay:         domain.FormatINR(q.TotalPaise),
-		BillableLines:        q.BillableLines,
-		ValidUntil:           q.ValidUntil.String(),
-		OK:                   q.OK,
-		Note:                 q.Note,
+	return findingDTO{
+		FindingNo: f.FindingNo, RuleCode: f.RuleCode,
+		Row: f.Row, RowDisplay: row,
+		Doc: f.Doc, Line: f.Line, Field: f.Field, Where: f.Where(),
+		Tier: int(f.Tier), TierLabel: f.Tier.Label(), TierShort: f.Tier.Short(),
+		Excerpt: f.Excerpt, Detail: f.Detail, RuleTitle: f.RuleTitle,
+		Explanation: f.Explanation, LeavesOpen: f.LeavesOpen,
 	}
 }
 
-type jobLineDTO struct {
-	LineNo              int    `json:"lineNo"`
-	RateCode            string `json:"rateCode"`
-	Description         string `json:"description"`
-	Unit                string `json:"unit"`
-	QuantityMilli       int64  `json:"quantityMilli"`
-	QuantityDisplay     string `json:"quantityDisplay"`
-	BilledQuantityMilli int64  `json:"billedQuantityMilli"`
-	BilledDisplay       string `json:"billedDisplay"`
-	UnitRatePaise       int64  `json:"unitRatePaise"`
-	UnitRateDisplay     string `json:"unitRateDisplay"`
-	AmountPaise         int64  `json:"amountPaise"`
-	AmountDisplay       string `json:"amountDisplay"`
-	MinimumApplied      bool   `json:"minimumApplied"`
-	RoundedUpToStep     bool   `json:"roundedUpToStep"`
-	ClampedAtMaximum    bool   `json:"clampedAtMaximum"`
-}
-
-// jobDTO is a saved job. Its figures are the snapshot taken when it was priced,
-// not a fresh calculation, so a rate-card edit cannot move a price a customer
-// has already been given.
-type jobDTO struct {
-	ID                   int64        `json:"id"`
-	Reference            string       `json:"reference"`
-	Title                string       `json:"title"`
-	Customer             string       `json:"customer"`
-	JobDate              string       `json:"jobDate"`
-	ValidUntil           string       `json:"validUntil"`
-	Notes                string       `json:"notes"`
-	SubtotalPaise        int64        `json:"subtotalPaise"`
-	SubtotalDisplay      string       `json:"subtotalDisplay"`
-	MinimumChargePaise   int64        `json:"minimumChargePaise"`
-	MinimumChargeDisplay string       `json:"minimumChargeDisplay"`
-	MinimumApplied       bool         `json:"minimumApplied"`
-	TotalPaise           int64        `json:"totalPaise"`
-	TotalDisplay         string       `json:"totalDisplay"`
-	Source               string       `json:"source"`
-	Lines                []jobLineDTO `json:"lines"`
-}
-
-func jobToDTO(j domain.Job) jobDTO {
-	lines := make([]jobLineDTO, 0, len(j.Lines))
-	for _, l := range j.Lines {
-		lines = append(lines, jobLineDTO{
-			LineNo: l.LineNo, RateCode: l.RateCode, Description: l.Description, Unit: l.Unit,
-			QuantityMilli:       l.QuantityMilli,
-			QuantityDisplay:     domain.FormatQuantity(l.QuantityMilli),
-			BilledQuantityMilli: l.BilledQuantityMilli,
-			BilledDisplay:       domain.FormatQuantity(l.BilledQuantityMilli),
-			UnitRatePaise:       l.UnitRatePaise,
-			UnitRateDisplay:     domain.FormatINR(l.UnitRatePaise),
-			AmountPaise:         l.AmountPaise,
-			AmountDisplay:       domain.FormatINR(l.AmountPaise),
-			MinimumApplied:      l.MinimumApplied,
-			RoundedUpToStep:     l.RoundedUpToStep,
-			ClampedAtMaximum:    l.ClampedAtMaximum,
-		})
-	}
-	return jobDTO{
-		ID: j.ID, Reference: j.Reference, Title: j.Title, Customer: j.Customer,
-		JobDate: j.JobDate.String(), ValidUntil: j.ValidUntil.String(), Notes: j.Notes,
-		SubtotalPaise:        j.SubtotalPaise,
-		SubtotalDisplay:      domain.FormatINR(j.SubtotalPaise),
-		MinimumChargePaise:   j.MinimumChargePaise,
-		MinimumChargeDisplay: domain.FormatINR(j.MinimumChargePaise),
-		MinimumApplied:       j.MinimumApplied,
-		TotalPaise:           j.TotalPaise,
-		TotalDisplay:         domain.FormatINR(j.TotalPaise),
-		Source:               string(j.Source),
-		Lines:                lines,
-	}
-}
-
-func jobsToDTO(jobs []domain.Job) []jobDTO {
-	out := make([]jobDTO, 0, len(jobs))
-	for _, j := range jobs {
-		out = append(out, jobToDTO(j))
+func findingsToDTO(findings []domain.Finding) []findingDTO {
+	out := make([]findingDTO, 0, len(findings))
+	for _, f := range findings {
+		out = append(out, findingToDTO(f))
 	}
 	return out
 }
+
+// tierCountDTO is how many findings landed in one tier.
+type tierCountDTO struct {
+	Tier  int    `json:"tier"`
+	Label string `json:"label"`
+	Count int    `json:"count"`
+}
+
+// policyDTO is one candidate policy on the wire, with the inert dimensions
+// rendered as the dash a report prints rather than as an empty string.
+type policyDTO struct {
+	Mode     string `json:"mode"`
+	Quantum  string `json:"quantum"`
+	Stage    string `json:"stage"`
+	Order    string `json:"order"`
+	Alloc    string `json:"allocation"`
+	OneLine  string `json:"oneLine"`
+	OrderOK  bool   `json:"orderIsLive"`
+	AllocOK  bool   `json:"allocationIsLive"`
+	StageStr string `json:"stageLabel"`
+}
+
+func policyToDTO(p domain.Policy) policyDTO {
+	return policyDTO{
+		Mode: p.Mode, Quantum: p.Quantum.Plain(), Stage: p.Stage,
+		Order: p.Order, Alloc: p.Alloc, OneLine: p.String(),
+		OrderOK: domain.OrderIsLive(p.Stage), AllocOK: domain.AllocIsLive(p.Stage),
+		StageStr: p.Stage,
+	}
+}
+
+func policiesToDTO(policies []domain.Policy) []policyDTO {
+	out := make([]policyDTO, 0, len(policies))
+	for _, p := range policies {
+		out = append(out, policyToDTO(p))
+	}
+	return out
+}
+
+// witnessDTO is a document that would settle an undetermined dimension.
+type witnessDTO struct {
+	Rows       []string `json:"rows"`
+	FileText   string   `json:"fileText"`
+	Ask        string   `json:"ask"`
+	AValue     string   `json:"aValue"`
+	BValue     string   `json:"bValue"`
+	AFigure    string   `json:"aFigure"`
+	BFigure    string   `json:"bFigure"`
+	APolicy    string   `json:"aPolicy"`
+	BPolicy    string   `json:"bPolicy"`
+	Difference string   `json:"difference"`
+}
+
+func witnessToDTO(w *domain.Witness) *witnessDTO {
+	if w == nil {
+		return nil
+	}
+	return &witnessDTO{
+		Rows: w.Rows, FileText: w.FileText(), Ask: w.Ask,
+		AValue: w.AValueName, BValue: w.BValueName,
+		AFigure: w.AFigure.String(), BFigure: w.BFigure.String(),
+		APolicy: w.A.String(), BPolicy: w.B.String(),
+		Difference: (w.AFigure - w.BFigure).String(),
+	}
+}
+
+// dimensionVerdictDTO is what the file settled about one dimension.
+type dimensionVerdictDTO struct {
+	Dimension       string      `json:"dimension"`
+	Label           string      `json:"label"`
+	Values          []string    `json:"values"`
+	InertFor        []string    `json:"inertFor"`
+	InertProof      string      `json:"inertProof"`
+	Determined      bool        `json:"determined"`
+	Witness         *witnessDTO `json:"witness"`
+	WitnessProbes   int         `json:"witnessProbes"`
+	WitnessSearched bool        `json:"witnessSearched"`
+}
+
+func dimensionVerdictToDTO(d domain.DimensionVerdict) dimensionVerdictDTO {
+	proof := ""
+	if len(d.InertFor) > 0 {
+		proof = domain.InertProof(d.InertFor[0], d.Dimension)
+	}
+	return dimensionVerdictDTO{
+		Dimension: d.Dimension, Label: domain.DimensionLabel(d.Dimension),
+		Values: nonNil(d.Values), InertFor: nonNil(d.InertFor), InertProof: proof,
+		Determined: d.Determined, Witness: witnessToDTO(d.Witness),
+		WitnessProbes: d.WitnessProbes, WitnessSearched: d.WitnessSearched,
+	}
+}
+
+// inertSummaryDTO is one line of the proof table: a stage, and the dimensions
+// that cannot matter under it.
+type inertSummaryDTO struct {
+	Stage      string   `json:"stage"`
+	Inert      []string `json:"inert"`
+	Tuples     int      `json:"tuples"`
+	Behaviours int      `json:"behaviours"`
+	Proof      string   `json:"proof"`
+}
+
+// bestFitDTO is the nearest candidate when nothing matched.
+type bestFitDTO struct {
+	Policy               policyDTO `json:"policy"`
+	Matched              int       `json:"matched"`
+	TotalError           string    `json:"totalError"`
+	Residuals            []string  `json:"residuals"`
+	ResidualsTruncated   bool      `json:"residualsTruncated"`
+	StepGCD              string    `json:"stepGcd"`
+	StepOutsideCatalogue bool      `json:"stepOutsideCatalogue"`
+}
+
+// verdictDTO is the whole of what the replay concluded.
+type verdictDTO struct {
+	Tuples             int                   `json:"tuples"`
+	Behaviours         int                   `json:"behaviours"`
+	ObservedBehaviours int                   `json:"observedBehaviours"`
+	Survivors          []policyDTO           `json:"survivors"`
+	SurvivorCount      int                   `json:"survivorCount"`
+	Eliminated         int                   `json:"eliminated"`
+	SpaceComplete      bool                  `json:"spaceComplete"`
+	MissingDimensions  []string              `json:"missingDimensions"`
+	Narrowed           bool                  `json:"narrowed"`
+	SpaceSummary       string                `json:"spaceSummary"`
+	Inert              []inertSummaryDTO     `json:"inert"`
+	Dimensions         []dimensionVerdictDTO `json:"dimensions"`
+	Named              bool                  `json:"named"`
+	MinObservations    int                   `json:"minObservations"`
+	Observations       int                   `json:"observations"`
+	BestFit            *bestFitDTO           `json:"bestFit"`
+}
+
+// maxSurvivorsOnTheWire caps how many surviving candidates a response lists.
+//
+// The count is always exact; it is the list that is cut. A screen cannot show
+// five hundred rows usefully and a client that wants them all can narrow the
+// catalogue instead.
+const maxSurvivorsOnTheWire = 64
+
+func verdictToDTO(v domain.Verdict) verdictDTO {
+	survivors := v.Survivors
+	if len(survivors) > maxSurvivorsOnTheWire {
+		survivors = survivors[:maxSurvivorsOnTheWire]
+	}
+	inert := make([]inertSummaryDTO, 0, len(v.Inert))
+	for _, s := range v.Inert {
+		proof := ""
+		if len(s.Inert) > 0 {
+			proof = domain.InertProof(s.Stage, s.Inert[0])
+		}
+		inert = append(inert, inertSummaryDTO{
+			Stage: s.Stage, Inert: nonNil(s.Inert),
+			Tuples: s.Tuples, Behaviours: s.Behaviours, Proof: proof,
+		})
+	}
+	dims := make([]dimensionVerdictDTO, 0, len(v.Dimensions))
+	for _, d := range v.Dimensions {
+		dims = append(dims, dimensionVerdictToDTO(d))
+	}
+
+	var best *bestFitDTO
+	if v.BestFit != nil {
+		residuals := make([]string, 0, len(v.BestFit.Residuals))
+		for _, r := range v.BestFit.Residuals {
+			residuals = append(residuals, r.String())
+		}
+		best = &bestFitDTO{
+			Policy: policyToDTO(v.BestFit.Policy), Matched: v.BestFit.Matched,
+			TotalError: v.BestFit.TotalError.String(), Residuals: residuals,
+			ResidualsTruncated:   v.BestFit.ResidualsTruncated,
+			StepGCD:              v.BestFit.StepGCD.String(),
+			StepOutsideCatalogue: v.BestFit.StepOutsideCatalogue,
+		}
+	}
+	return verdictDTO{
+		Tuples: v.Tuples, Behaviours: v.Behaviours, ObservedBehaviours: v.ObservedBehaviours,
+		Survivors: policiesToDTO(survivors), SurvivorCount: len(v.Survivors),
+		Eliminated: v.Eliminated, SpaceComplete: v.SpaceComplete,
+		MissingDimensions: nonNil(v.MissingDimensions), Narrowed: v.Narrowed,
+		SpaceSummary: v.SpaceSummary, Inert: inert, Dimensions: dims,
+		Named: v.Named, MinObservations: v.MinObservations, Observations: v.Observations,
+		BestFit: best,
+	}
+}
+
+// reportDTO is a whole report.
+//
+// tooLarge and truncated are on the wire because a short list and a whole list
+// look identical once they are rendered, and a report of a file nothing read
+// must never be shown as one where everything agreed.
+type reportDTO struct {
+	Filename         string         `json:"filename"`
+	RowCount         int            `json:"rowCount"`
+	RowDisplay       string         `json:"rowDisplay"`
+	DocumentCount    int            `json:"documentCount"`
+	ObservationCount int            `json:"observationCount"`
+	FindingCount     int            `json:"findingCount"`
+	CountDisplay     string         `json:"countDisplay"`
+	Findings         []findingDTO   `json:"findings"`
+	TierCounts       []tierCountDTO `json:"tierCounts"`
+	TierSummary      string         `json:"tierSummary"`
+	Clean            bool           `json:"clean"`
+	Truncated        bool           `json:"truncated"`
+	TruncatedAt      int            `json:"truncatedAt"`
+	TooLarge         bool           `json:"tooLarge"`
+	SizeBytes        int            `json:"sizeBytes"`
+	LimitBytes       int            `json:"limitBytes"`
+	RowLimit         int            `json:"rowLimit"`
+	RulesConsidered  int            `json:"rulesConsidered"`
+	Verdict          verdictDTO     `json:"verdict"`
+	Text             string         `json:"text"`
+}
+
+func reportToDTO(r domain.Report) reportDTO {
+	counts := make([]tierCountDTO, 0, 5)
+	for t := domain.TierLowest; t <= domain.TierHighest; t++ {
+		counts = append(counts, tierCountDTO{
+			Tier: t, Label: domain.Tier(t).Label(), Count: r.TierCounts[t],
+		})
+	}
+	if r.TierCounts[0] > 0 {
+		counts = append(counts, tierCountDTO{Tier: 0, Label: domain.Tier(0).Label(), Count: r.TierCounts[0]})
+	}
+	return reportDTO{
+		Filename:         r.Filename,
+		RowCount:         r.RowCount,
+		RowDisplay:       strconv.Itoa(r.RowCount),
+		DocumentCount:    r.DocumentCount,
+		ObservationCount: r.ObservationCount,
+		FindingCount:     r.Count(),
+		CountDisplay:     strconv.Itoa(r.Count()),
+		Findings:         findingsToDTO(r.Findings),
+		TierCounts:       counts,
+		TierSummary:      r.TierSummary(),
+		Clean:            r.Clean(),
+		Truncated:        r.Truncated, TruncatedAt: r.TruncatedAt,
+		TooLarge: r.TooLarge, SizeBytes: r.SizeBytes, LimitBytes: r.LimitBytes,
+		RowLimit:        r.RowLimit,
+		RulesConsidered: r.RulesConsidered,
+		Verdict:         verdictToDTO(r.Verdict),
+		Text:            r.Text(domain.TextOptions{}),
+	}
+}
+
+// replayRequest is the body of POST /api/replays: replay a file without saving
+// anything.
+type replayRequest struct {
+	Filename string `json:"filename"`
+	Source   string `json:"source"`
+}
+
+// saveRunRequest is the body of POST /api/runs.
+type saveRunRequest struct {
+	Reference string `json:"reference"`
+	Title     string `json:"title"`
+	Filename  string `json:"filename"`
+	RunDate   string `json:"runDate"`
+	Source    string `json:"source"`
+}
+
+// runDTO is one saved run on the wire.
+type runDTO struct {
+	ID           int64        `json:"id"`
+	Reference    string       `json:"reference"`
+	Title        string       `json:"title"`
+	Filename     string       `json:"filename"`
+	RunDate      string       `json:"runDate"`
+	RowCount     int          `json:"rowCount"`
+	FindingCount int          `json:"findingCount"`
+	CountDisplay string       `json:"countDisplay"`
+	IsSample     bool         `json:"isSample"`
+	Source       string       `json:"sourceText"`
+	Findings     []findingDTO `json:"findings"`
+}
+
+func runToDTO(r domain.Run) runDTO {
+	return runDTO{
+		ID: r.ID, Reference: r.Reference, Title: r.Title, Filename: r.Filename,
+		RunDate: r.RunDate.String(), RowCount: r.RowCount,
+		FindingCount: r.FindingCount, CountDisplay: strconv.Itoa(r.FindingCount),
+		IsSample: r.IsSample(), Source: r.Source,
+		Findings: findingsToDTO(r.Findings),
+	}
+}
+
+func runsToDTO(runs []domain.Run) []runDTO {
+	out := make([]runDTO, 0, len(runs))
+	for _, r := range runs {
+		out = append(out, runToDTO(r))
+	}
+	return out
+}
+
+// nonNil turns a nil slice into an empty one, so the JSON carries [] rather than
+// null and a client never has to handle two shapes of "nothing".
+func nonNil(in []string) []string {
+	if in == nil {
+		return []string{}
+	}
+	return in
+}
+
+// The response envelopes. Every list is wrapped in an object rather than
+// returned as a bare array, so a field can be added later without changing the
+// shape a client already parses.
+type (
+	catalogueResponse struct {
+		Values []catalogueValueDTO `json:"values"`
+	}
+	catalogueValueResponse struct {
+		Value catalogueValueDTO `json:"value"`
+	}
+	rulesResponse struct {
+		Rules []ruleDTO `json:"rules"`
+	}
+	ruleResponse struct {
+		Rule ruleDTO `json:"rule"`
+	}
+	settingsResponse struct {
+		Settings []settingDTO `json:"settings"`
+	}
+	settingResponse struct {
+		Setting settingDTO `json:"setting"`
+	}
+	runsResponse struct {
+		Runs []runDTO `json:"runs"`
+	}
+	reportResponse struct {
+		Report reportDTO `json:"report"`
+	}
+	healthResponse struct {
+		Status    string `json:"status"`
+		Rules     int    `json:"rules"`
+		Catalogue int    `json:"catalogue"`
+	}
+)

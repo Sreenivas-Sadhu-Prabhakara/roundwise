@@ -1,14 +1,27 @@
-// Command server runs the HTTP API and serves the browser interface built into
-// the binary.
+// Command roundwise replays a counterparty's figures under every candidate
+// rounding and allocation policy and reports which of them survive, which row
+// refuted each one that did not, and what your figures can never settle.
 //
-// On every start it applies any unapplied migrations, then applies the
-// reference seed, and only then begins listening. A start that cannot migrate
-// or seed exits non-zero rather than serving against a schema it is not sure
-// of.
+// It runs two ways from the same binary, the same catalogue and the same rule
+// book:
+//
+//	roundwise file.csv [more.csv ...]    replay the files and print the findings
+//	roundwise                            serve the interface on localhost
+//
+// Both read the catalogue and the rule book out of the database, so a rounding
+// mode somebody has retired, or a rule they have re-graded, governs the command
+// line from the next run on.
+//
+// On every start it applies any unapplied migrations, then applies the reference
+// seed, and only then does anything else. A start that cannot migrate or seed
+// exits non-zero rather than working against a schema it is not sure of.
 //
 // The database is one SQLite file. There is nothing to install and nothing to
 // start: point --db at a path, and if it does not exist yet it is created,
 // migrated and seeded on the first run.
+//
+// Nothing here opens a network connection to anything. The whole of the policy
+// catalogue and the rule book is in db/seed/reference.sql, inside the binary.
 package main
 
 import (
@@ -17,6 +30,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -30,6 +44,7 @@ import (
 	"time"
 
 	"github.com/Sreenivas-Sadhu-Prabhakara/roundwise/backend/api"
+	"github.com/Sreenivas-Sadhu-Prabhakara/roundwise/backend/domain"
 	"github.com/Sreenivas-Sadhu-Prabhakara/roundwise/backend/store"
 )
 
@@ -51,27 +66,38 @@ const webAssetsDir = "webdist"
 // seed would not parse, so the server says which library it actually has.
 var minSQLiteVersion = [3]int{3, 35, 0}
 
+// Exit codes. The command-line mode follows the convention every other checker
+// a developer already runs follows: nothing found is 0, something found is 1,
+// and something went wrong is 2. A run that leaves a dimension undetermined
+// produces findings, so it exits 1: a script that treats 0 as "reconciled" is
+// then right, and one that treats a narrowed answer as a settled one is not.
+const (
+	exitClean    = 0
+	exitFindings = 1
+	exitError    = 2
+)
+
 func main() {
-	if err := run(); err != nil {
-		slog.Error("server stopped", "err", err)
-		os.Exit(1)
-	}
+	os.Exit(run())
 }
 
-func run() error {
+func run() int {
 	var (
 		addr     = flag.String("addr", "127.0.0.1:8080", "address to listen on; localhost by default")
 		dbPath   = flag.String("db", defaultDBPath(), "path to the SQLite database file; it is created if it does not exist")
 		seedMode = flag.String("seed", string(store.SeedNone), "which seeds to apply: none or demo")
 	)
+	flag.Usage = usage
 	flag.Parse()
 
 	if strings.TrimSpace(*dbPath) == "" {
-		return errors.New("no database: pass --db with a path to a SQLite file")
+		slog.Error("no database: pass --db with a path to a SQLite file")
+		return exitError
 	}
 	mode, err := store.ParseSeedMode(*seedMode)
 	if err != nil {
-		return err
+		slog.Error("bad flag", "err", err)
+		return exitError
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -80,43 +106,158 @@ func run() error {
 	startCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	db, err := store.Open(startCtx, *dbPath)
+	db, err := open(startCtx, *dbPath, mode)
 	if err != nil {
-		return fmt.Errorf("open database: %w", err)
+		slog.Error("start", "err", err)
+		return exitError
 	}
 	defer db.Close()
 
-	version, err := db.Version(startCtx)
-	if err != nil {
-		return err
-	}
-	slog.Info("database", "path", *dbPath, "engine", "sqlite", "version", version)
-	if err := checkSQLiteVersion(version); err != nil {
-		return err
+	// Files named on the command line put this in checking mode. No files, and
+	// it serves.
+	if files := flag.Args(); len(files) > 0 {
+		code, err := replayFiles(ctx, db, os.Stdout, files)
+		if err != nil {
+			slog.Error("replay", "err", err)
+			return exitError
+		}
+		return code
 	}
 
-	applied, err := store.Migrate(startCtx, db.DB())
+	if err := serve(ctx, db, *addr); err != nil {
+		slog.Error("server stopped", "err", err)
+		return exitError
+	}
+	return exitClean
+}
+
+func usage() {
+	out := flag.CommandLine.Output()
+	fmt.Fprintf(out, `roundwise: work out how somebody else rounded.
+
+  roundwise FILE [FILE ...]   replay the files and print what the figures settle
+  roundwise                   serve the interface on localhost
+
+A file is a comma-separated table with this header:
+
+  %s
+
+One row per line of a document, plus a row whose line column says "total" for
+the figures the document states about itself. The their_ columns are the
+counterparty's own numbers; leave one blank where they did not state it.
+
+Every candidate policy in the catalogue is replayed over your rows in exact
+integers. The report says which survived, which figure refuted the rest, which
+dimensions your figures cannot speak to at all and why, and -- where a dimension
+is left open -- one document that would settle it.
+
+Flags:
+`, domain.HeaderLine)
+	flag.PrintDefaults()
+	fmt.Fprintf(out, "\nExit status: %d when nothing was found, %d when something was, %d on a failure.\n",
+		exitClean, exitFindings, exitError)
+}
+
+// open connects, migrates and seeds, in that order, and says which SQLite
+// library did it.
+func open(ctx context.Context, dbPath string, mode store.SeedMode) (*store.SQLite, error) {
+	db, err := store.Open(ctx, dbPath)
 	if err != nil {
-		return fmt.Errorf("migrate: %w", err)
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+
+	version, err := db.Version(ctx)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	slog.Info("database", "path", dbPath, "engine", "sqlite", "version", version)
+	if err := checkSQLiteVersion(version); err != nil {
+		db.Close()
+		return nil, err
+	}
+
+	applied, err := store.Migrate(ctx, db.DB())
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	if len(applied) > 0 {
 		slog.Info("migrations applied", "versions", applied)
 	}
 
-	if err := store.Seed(startCtx, db.DB(), mode); err != nil {
-		return fmt.Errorf("seed: %w", err)
+	if err := store.Seed(ctx, db.DB(), mode); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("seed: %w", err)
 	}
 	if mode == store.SeedDemo {
-		slog.Warn("sample data was applied; every job marked DEMO- is made up")
+		slog.Warn("sample data was applied; every run marked " + domain.SampleReferencePrefix + " is made up")
 	}
+	return db, nil
+}
 
+// replayFiles is the command-line mode.
+//
+// It reads each file, replays the catalogue over it, and writes the report.
+// Nothing is saved: a run from the command line is a question, not a record. The
+// exit status is the answer to "did anything come back", which is what a script
+// downstream of this wants to branch on.
+func replayFiles(ctx context.Context, db *store.SQLite, out io.Writer, files []string) (int, error) {
+	rules, err := db.ListRules(ctx, domain.DefaultProfileID, true)
+	if err != nil {
+		return exitError, err
+	}
+	values, err := db.ListCatalogue(ctx, domain.DefaultProfileID, true)
+	if err != nil {
+		return exitError, err
+	}
+	settings, err := db.ListSettings(ctx, domain.DefaultProfileID)
+	if err != nil {
+		return exitError, err
+	}
+	rules2 := domain.NewRuleSet(rules)
+	catalogue := domain.NewCatalogue(values)
+	replaySettings := domain.ReplaySettingsFrom(settings)
+
+	found := 0
+	for _, name := range files {
+		src, readErr := os.ReadFile(name)
+		if readErr != nil {
+			return exitError, fmt.Errorf("read %s: %w", name, readErr)
+		}
+		report := domain.Evaluate(string(src), name, rules2, catalogue, replaySettings)
+		if _, err := io.WriteString(out, report.Text(domain.TextOptions{Verbose: true})); err != nil {
+			return exitError, err
+		}
+		// The exit status is about what is still open, not about how much the
+		// report said. Most of what it says is good news -- a dimension pinned
+		// down, a candidate a row refuted -- and a script that treated those as
+		// failures would fail on every file this app fully explained.
+		found += report.OpenOrWrong()
+		if report.TooLarge {
+			// A file nothing read is not a file whose figures agree. Reporting
+			// it as one is the worst answer available, so it is an error status
+			// even though there are no findings to show.
+			return exitError, fmt.Errorf("%s was not read: it is %d bytes over %d rows, and the limits are %d bytes and %d rows",
+				name, report.SizeBytes, report.RowCount, report.LimitBytes, report.RowLimit)
+		}
+	}
+	if found > 0 {
+		return exitFindings, nil
+	}
+	return exitClean, nil
+}
+
+// serve runs the HTTP API and the browser interface until the context is
+// cancelled.
+func serve(ctx context.Context, db *store.SQLite, addr string) error {
 	web, err := webHandler()
 	if err != nil {
 		return err
 	}
 
 	srv := &http.Server{
-		Addr:              *addr,
+		Addr:              addr,
 		Handler:           api.NewServer(db, api.WithLogger(slog.Default()), api.WithWebUI(web)),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -126,7 +267,7 @@ func run() error {
 
 	serveErr := make(chan error, 1)
 	go func() {
-		slog.Info("listening", "addr", *addr)
+		slog.Info("listening", "addr", addr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serveErr <- err
 			return
@@ -147,10 +288,10 @@ func run() error {
 	}
 }
 
-// checkSQLiteVersion refuses to run against a library whose SQL this app's
-// files are not valid against. It is checked at start rather than assumed,
-// because the failure it prevents would otherwise arrive as an unreadable parse
-// error in the middle of a seed file.
+// checkSQLiteVersion refuses to run against a library whose SQL this app's files
+// are not valid against. It is checked at start rather than assumed, because the
+// failure it prevents would otherwise arrive as an unreadable parse error in the
+// middle of a seed file.
 func checkSQLiteVersion(version string) error {
 	got, err := parseSQLiteVersion(version)
 	if err != nil {
@@ -190,8 +331,8 @@ func parseSQLiteVersion(version string) ([3]int, error) {
 // ~/.config) on Linux.
 //
 // The name comes from the main module's path rather than from a string typed in
-// here, so a copy of this template carries its own name without anyone having
-// to remember to change it.
+// here, so a copy of this template carries its own name without anyone having to
+// remember to change it.
 func defaultDBPath() string {
 	name := moduleName()
 	dir, err := os.UserConfigDir()
@@ -203,17 +344,17 @@ func defaultDBPath() string {
 	return filepath.Join(dir, name, name+".db")
 }
 
-// moduleName is the last element of the main module's path, or "server" if the
+// moduleName is the last element of the main module's path, or "roundwise" if the
 // binary carries no build information.
 func moduleName() string {
 	info, ok := debug.ReadBuildInfo()
 	if !ok || info.Main.Path == "" {
-		return "server"
+		return "roundwise"
 	}
 	parts := strings.Split(info.Main.Path, "/")
 	last := parts[len(parts)-1]
 	if last == "" {
-		return "server"
+		return "roundwise"
 	}
 	return last
 }
