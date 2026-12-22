@@ -281,9 +281,22 @@ WITNESS,total,,,,,,,</pre>
   // flutter_bootstrap.js carries. scripts/build-web.sh lifts it out of that file
   // and writes it into the placeholder above; without that step this page would
   // load and show nothing but the text.
+  //
+  // Both base URLs point at copies vendored beside this page. Unset, the engine
+  // fetches CanvasKit and its fallback fonts from gstatic.com on every visit.
+  //
+  // fontFallbackBaseUrl fails closed, and that cuts both ways: the engine
+  // fetches even its default text face, Roboto, through this path, so a face
+  // missing from fonts/ is not one odd character but possibly every label on
+  // the page. app/web/fonts/ carries the faces this app draws with, and
+  // scripts/verify.sh check 9 fails the build on any request that 404s.
   window.addEventListener('load', function () {
     window._flutter.loader.load({
-      config: { hostElement: document.querySelector('#flutter-app') }
+      config: {
+        hostElement: document.querySelector('#flutter-app'),
+        canvasKitBaseUrl: "canvaskit/",
+        fontFallbackBaseUrl: "fonts/"
+      }
     });
   });
 </script>
